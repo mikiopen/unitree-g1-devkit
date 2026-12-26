@@ -18,6 +18,10 @@ python g1.py preflight --actions-dir adapters/reference/actions --report .local/
 - 动作 JSON 是否为有限数值、合法宽度和正持续时间。
 - 适配器是否声明 SDK 初始化位置；预检不会导入或运行它。
 
+三个端口 `UDP_RECV_PORT`、`UDP_SEND_PORT` 和 `UDP_PORT` 应在各自文件的模块顶层只赋值一次，例如 `UDP_RECV_PORT: int = 2006`。重复赋值、条件改写、删除或通配符导入会让预检无法确认端口。即使前一次赋值与配置相符，对应检查也会返回 `blocked`，报告中的 `source_literal` 为 `null`。请查看 `detail.reason` 并核对源文件。动作端的监听地址 `UDP_IP` 无法确认时仍按原规则给出警告。
+
+这项检查只分析源码中可见的绑定，不推断函数调用、动态修改全局变量等运行时行为。
+
 单独检查动作数据：
 
 ```bash

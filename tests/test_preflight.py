@@ -50,6 +50,70 @@ class ActionTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
+    def review_source(self, service, change):
+        config = load()
+        config['robot'].update(model='test-fixture', dof=29, firmware='fixture',
+                               interface='eth0', sdk_commit='a' * 40)
+        original = ROOT / config['services'][service]
+        (ROOT / '.local').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ROOT / '.local') as temporary:
+            path = Path(temporary) / original.name
+            path.write_text(change(original.read_text(encoding='utf-8')), encoding='utf-8')
+            config['services'][service] = path.relative_to(ROOT).as_posix()
+            report = preflight(config)
+        self.assertFalse(report['adapter_programs_executed'])
+        self.assertFalse(report['network_accessed'])
+        return report, {item['check']: item for item in report['checks']}
+
+    def test_dynamic_reassignment_cannot_reuse_a_matching_port(self):
+        for service, name, field in [('subscriber', 'UDP_RECV_PORT', 'command'),
+                                     ('subscriber', 'UDP_SEND_PORT', 'status'),
+                                     ('action', 'UDP_PORT', 'action')]:
+            with self.subTest(name=name):
+                report, checks = self.review_source(service, lambda src: src + f'\n{name} = int("3000")\n')
+                self.assertFalse(report['offline_checks_passed'])
+                self.assertEqual(report['summary']['blocked'], 1)
+                port = checks[f'{service}_{field}_port']
+                self.assertEqual(port['status'], 'blocked')
+                self.assertIsNone(port['detail']['source_literal'])
+                self.assertIn(name, port['detail']['reason'])
+
+    def test_ambiguous_port_writes_are_blocked(self):
+        for statement in ('UDP_RECV_PORT = 2006', 'UDP_RECV_PORT: int = get_port()',
+                          'UDP_RECV_PORT += 1', 'del UDP_RECV_PORT',
+                          'if override:\n    UDP_RECV_PORT = 3000',
+                          'UDP_RECV_PORT, other = read_ports()',
+                          'from settings import value as UDP_RECV_PORT',
+                          'def f(x=(UDP_RECV_PORT := get_port())):\n    pass'):
+            with self.subTest(statement=statement):
+                report, checks = self.review_source('subscriber', lambda src: src + '\n' + statement)
+                self.assertFalse(report['offline_checks_passed'])
+                self.assertEqual(checks['subscriber_command_port']['status'], 'blocked')
+                self.assertEqual(checks['subscriber_status_port']['status'], 'pass')
+
+    def test_annotated_literal_and_unrelated_locals_are_unambiguous(self):
+        def change(src):
+            return (src.replace('UDP_RECV_PORT =', 'UDP_RECV_PORT: int =')
+                    + '\nUDP_SEND_PORT: int\n'
+                    + 'ports = [UDP_RECV_PORT for UDP_RECV_PORT in values]\n'
+                    + '\ndef local():\n    UDP_RECV_PORT = get_port()\n')
+
+        report, checks = self.review_source('subscriber', change)
+        self.assertTrue(report['offline_checks_passed'])
+        self.assertEqual(checks['subscriber_command_port']['detail']['source_literal'], 2006)
+
+    def test_wildcard_import_makes_subscriber_ports_uncertain(self):
+        report, checks = self.review_source('subscriber', lambda src: src + '\nfrom settings import *\n')
+        self.assertFalse(report['offline_checks_passed'])
+        self.assertEqual(checks['subscriber_command_port']['status'], 'blocked')
+        self.assertEqual(checks['subscriber_status_port']['status'], 'blocked')
+        self.assertEqual(checks['action_action_port']['status'], 'pass')
+
+    def test_dynamic_listener_does_not_inherit_a_loopback_literal(self):
+        _, checks = self.review_source('action', lambda src: src + '\nUDP_IP = get_address()')
+        self.assertEqual(checks['action_listener']['status'], 'warning')
+        self.assertIsNone(checks['action_listener']['detail']['source_literal'])
+
     def test_real_baseline_is_reviewed_without_importing_robot_dependencies(self):
         report = preflight(load())
         checks = {check['check']: check for check in report['checks']}

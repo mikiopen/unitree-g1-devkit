@@ -6,17 +6,63 @@ from .actions import inspect_action
 from .config import ROOT, hardware_missing
 
 
-def read_source(path):
-    tree = ast.parse(Path(path).read_text(encoding='utf-8-sig'), filename=str(path))
+def _module_writes(node):
+    """Yield names written or deleted at module scope, including conditional writes."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        yield node.name
+        # Decorators, defaults and base expressions are evaluated outside the body.
+        for child in ast.iter_child_nodes(node):
+            if not isinstance(child, ast.stmt):
+                yield from _module_writes(child)
+        return
+    if isinstance(node, ast.Lambda):
+        yield from _module_writes(node.args)
+        return
+    if isinstance(node, ast.AnnAssign) and node.value is None:
+        # A bare type annotation does not set or replace a value.
+        return
+    if isinstance(node, ast.comprehension):
+        # Loop targets are local to the comprehension.
+        yield from _module_writes(node.iter)
+        for condition in node.ifs:
+            yield from _module_writes(condition)
+        return
+    if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+        yield node.id
+    elif isinstance(node, ast.alias):
+        yield node.asname or node.name.split('.')[0]
+    elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+        yield node.name
+    elif isinstance(node, ast.MatchMapping) and node.rest:
+        yield node.rest
+    for child in ast.iter_child_nodes(node):
+        yield from _module_writes(child)
+
+
+def _literal_constants(tree):
+    writes = Counter(_module_writes(tree))
     constants = {}
+    if '*' in writes:
+        return constants  # A wildcard import could rebind any of the reviewed names.
     for node in tree.body:
         if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    try:
-                        constants[target.id] = ast.literal_eval(node.value)
-                    except (ValueError, TypeError):
-                        pass
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets = [node.target]
+        else:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name) and writes[target.id] == 1:
+                try:
+                    constants[target.id] = ast.literal_eval(node.value)
+                except (ValueError, TypeError):
+                    continue  # A computed value is not evidence of a literal binding.
+    return constants
+
+
+def read_source(path):
+    tree = ast.parse(Path(path).read_text(encoding='utf-8-sig'), filename=str(path))
+    constants = _literal_constants(tree)
     interfaces = []
     action_maps = []
     forward_endpoints = []
@@ -57,15 +103,18 @@ def preflight(config, actions_dir=None):
         try:
             sources[name] = read_source(ROOT / config['services'][name])
             add(name + '_source', 'pass', 'AST parsed without importing or executing the program')
-        except (OSError, UnicodeError, SyntaxError, ValueError) as error:
+        except (OSError, UnicodeError, SyntaxError, ValueError, RecursionError) as error:
             add(name + '_source', 'blocked', str(error))
     for name, source in sources.items():
         for constant, field in ({'UDP_RECV_PORT': 'command', 'UDP_SEND_PORT': 'status'}
                                 if name == 'subscriber' else {'UDP_PORT': 'action'}).items():
             actual = source['constants'].get(constant)
             expected = config['ports'][field]
+            detail = {'configured': expected, 'source_literal': actual}
+            if constant not in source['constants']:
+                detail['reason'] = f'Expected a single module-level literal assignment to {constant}'
             add(name + '_' + field + '_port', 'pass' if type(actual) is int and actual == expected else 'blocked',
-                {'configured': expected, 'source_literal': actual})
+                detail)
         actual = source['dds_interfaces']
         interface = config['robot'].get('interface')
         add(name + '_dds_interface', 'pass' if interface and actual == [interface] else 'blocked',
