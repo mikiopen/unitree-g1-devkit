@@ -111,7 +111,14 @@ export function simulate(mj, source, scene = 'empty') {
         const value = frame.ray[4];
         return value < 0 ? null : value;
       },
-      angle: (name) => frames.at(-1).q[names.indexOf(name)] ?? null,
+      angle: (name) => {
+        const i = names.indexOf(name);
+        if (i < 0) return null;
+        const frame = frames.at(-1);
+        // Track sampled joints once per frame, even if the code reads one repeatedly.
+        (frame.angleReads ??= {})[name] = true;
+        return frame.q[i];
+      },
       gyro: (axis) => data.sensordata[axis] / RAD,
     },
     close() {

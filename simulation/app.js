@@ -8,6 +8,7 @@ import { clearError, describeError, refresh, download } from './editor.js';
 import { scenarios } from './scenes.js';
 import { drawRange } from './range-view.js';
 import { createVisionView } from './vision-view.js';
+import { createPractice } from './practice.js';
 
 const el = (id) => document.getElementById(id);
 const drafts = lessons.map((l) => l.code);
@@ -108,18 +109,22 @@ function report(status, text, error = false) {
   }
 }
 
+function angleText(value) {
+  return (Math.abs(value) < 0.05 ? 0 : value).toFixed(1) + '°';
+}
+
 function render(at) {
   if (!recording) return;
   const { frames, logs, preview } = recording;
   cursor = Math.max(0, Math.min(frames.length - 1, at));
   const frame = frames[cursor],
     joint = Number(selector.value);
-  const q = frame.q[joint].toFixed(1) + '°';
+  const q = angleText(frame.q[joint]);
   timeline.value = cursor;
   timeline.setAttribute('aria-valuetext', (cursor / sampleHz).toFixed(2) + ' 秒');
   timeline.style.setProperty('--progress', (100 * cursor) / Math.max(1, frames.length - 1) + '%');
   el('time').textContent = (cursor / sampleHz).toFixed(2) + ' s';
-  el('target').textContent = frame.target[joint].toFixed(1) + '°';
+  el('target').textContent = angleText(frame.target[joint]);
   el('actual').textContent = q;
   if (!stage.hidden) show(frame, joint, label(limits[joint].name), q);
   else showVision(recording, cursor, lessons[active], selectedScenes[active], playing);
@@ -142,6 +147,10 @@ function render(at) {
               ? '示例预览'
               : '已复位';
     report(status, messages.join('\n') || (done && !recording.empty ? '无输出' : ''));
+    if (done && !playing && !recording.empty && !recording.reviewed) {
+      recording.reviewed = true;
+      practice.finish(recording, selectedScenes[active]);
+    }
   }
 }
 function setPlaying(value) {
@@ -153,6 +162,7 @@ function setPlaying(value) {
   button.title = value ? '暂停' : '播放';
   button.setAttribute('aria-label', button.title);
   if (value) {
+    if (!recording.reviewed) practice.update('watch');
     if (cursor === recording.frames.length - 1) cursor = 0;
     lastTime = performance.now();
     progress = cursor;
@@ -220,6 +230,7 @@ async function run(preview = false) {
   task = current;
   controls();
   report('计算中', '');
+  practice.update(preview ? 'busy' : 'run');
   try {
     const result = await lab.run(code.value, current.signal, selectedScenes[active]);
     if (current !== task) return;
@@ -229,6 +240,7 @@ async function run(preview = false) {
     ready = true;
     updatePicker(active, true);
     el('loading').hidden = true;
+    if (preview) practice.update('idle');
     loadRecording({ ...result, preview });
     if (!preview && result.frames.length > 1) {
       if (matchMedia('(max-width:940px)').matches)
@@ -243,6 +255,7 @@ async function run(preview = false) {
     if (!ready) el('loading').textContent = '加载失败，请用新版 Chrome 或 Edge 打开。';
     expandCode(false);
     report('运行出错', describeError(error.message), true);
+    practice.update('error');
     el('log').scrollIntoView({ block: 'nearest' });
   }
 }
@@ -269,16 +282,23 @@ function choose(index, restore = false) {
   controls();
   code.scrollTop = code.scrollLeft = 0;
   refresh();
+  practice.choose(index, restore);
   if (limits) selector.value = limits.findIndex((l) => l.name === lesson.joint);
   if (code.value === lesson.code) run(true);
   else render(0);
 }
 const updatePicker = lessonPicker(lessons, choose);
+const practice = createPractice(lessons, choose, () => {
+  if (task || !recording || recording.empty) return;
+  cursor = recording.frames.length - 1;
+  setPlaying(false);
+});
 code.oninput = () => {
   drafts[active] = code.value;
   syncChoices();
   refresh();
   if (ready && (task || !recording?.empty || recording.failed)) clearRecording();
+  practice.update('edit');
 };
 el('run').onclick = () => run();
 function expandCode(expanded) {
@@ -325,6 +345,7 @@ el('expand').onclick = () => expandCode(el('expand').getAttribute('aria-pressed'
 el('scene').onchange = el('visionScene').onchange = (event) => {
   selectedScenes[active] = event.target.value;
   clearRecording();
+  practice.update('idle');
   // Only the bundled example may run automatically after a scene change.
   if (code.value === lessons[active].code) run(true);
 };
@@ -334,6 +355,7 @@ el('reset').onclick = () => {
   cursor = 0;
   recording.failed = false;
   setPlaying(false);
+  practice.update('idle');
 };
 el('restore').onclick = () => {
   if (code.value === lessons[active].code) choose(active, true);

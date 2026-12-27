@@ -141,12 +141,19 @@
     <div class="editor">
       <div class="filebar">
         <h2><svg><use href="#codeIcon"/></svg>Python</h2>
+        <button id="practiceToggle" aria-pressed="true" aria-controls="practice" title="开关分步跟练">跟练</button>
         <button id="restore" title="恢复示例" aria-label="恢复示例"><svg><use href="#resetIcon"/></svg></button>
         <button id="open" aria-label="打开脚本" title="打开脚本"><svg><use href="#openIcon"/></svg></button>
         <input type="file" id="file" accept=".py,.txt" hidden>
         <button id="save" aria-label="保存脚本" title="保存脚本"><svg><use href="#saveIcon"/></svg></button>
         <button id="expand" aria-pressed="false" title="展开代码区"><svg><use href="#expandIcon"/></svg><span class="sr">展开</span></button>
         <button id="run" title="运行代码 (Ctrl + Enter)" disabled><svg><use href="#playIcon"/></svg><span>运行代码</span></button>
+      </div>
+      <div id="practice" hidden>
+        <div id="instruction" role="status" aria-atomic="true">
+          <b id="step"></b><span id="prompt"></span>
+        </div>
+        <button id="stepAction" hidden></button>
       </div>
       <div class="source">
         <div id="errorLine" aria-hidden="true" hidden></div>
@@ -185,7 +192,8 @@
     <section id="lessonBody"><h3 id="title"></h3><p id="intro"></p><p id="tip"></p></section>
     <section id="helpBody">
       <h3>第一次使用</h3>
-      <p>点顶部课名选课。试着点「右肩角度」中的 −90°，看看代码里哪一行变了，再点「运行代码」。点「提示」查看本课练习。复位只重置仿真，恢复示例会替换代码。</p>
+      <p>先点「运行代码」看示例。点跟练条里的行号，直接输入新数值，或选下方的参数。再运行一次，对照结果。第 4、10 课可以点「去掉 #」启用一行代码。</p>
+      <p>点课名选课，绿勾表示本次打开页面后完成的跟练。点「跟练」可收起引导。复位只重置仿真，恢复示例会替换本课代码并重置本课跟练。</p>
       <h3>看懂反馈</h3>
       <p>点关节看角度和曲线，多轴关节可以换方向。拖动模型旋转视角，双击空白处复原。</p>
       <p>虚线是目标角度，实线是仿真读数。鼠标悬停或手指按住曲线看误差，拖动回放。选中时间轴后用左右方向键微调。</p>

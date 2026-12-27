@@ -1,7 +1,14 @@
+import { exercises } from './exercises.js';
+
 export const lessons = [
   {
     name: '抬臂',
-    tune: ['右肩角度', /^(move\(1\.2, right_shoulder_roll=)(-?\d+)(?=\))/gm, [-30, -60, -90], '°'],
+    practice: exercises.raise,
+    tune: [
+      '右肩角度',
+      /^(move\(1\.2, *right_shoulder_roll *= *)(-?\d+(?:\.\d+)?)(?= *\))/gm,
+      [-30, -60, -90], '°',
+    ],
     title: '让 G1 抬起右臂',
     joint: 'right_shoulder_roll',
     intro:
@@ -17,11 +24,12 @@ print("右肩角度", round(a, 1), "°")`,
   },
   {
     name: '挥手',
-    tune: ['挥手次数', /^(for i in range\()(\d+)(?=\):)/gm, [1, 2, 3], '次'],
+    practice: exercises.wave,
+    tune: ['挥手次数', /^(for i in range\( *)(\d+)(?= *\) *:)/gm, [1, 2, 3], '次'],
     title: '用循环让 G1 挥手',
     joint: 'right_elbow',
     intro: '先让肩和肘同时运动，再反复弯曲手肘。把 range(2) 改成 range(3)，看看反馈曲线多了几个波峰。',
-    code: `# 抬肩、屈肘，然后挥手两次
+    code: `# 抬肩、屈肘，然后循环挥手
 move(1.2, right_shoulder_pitch=-30,
      right_shoulder_roll=-50,
      right_shoulder_yaw=-60,
@@ -36,9 +44,10 @@ hold(0.4)`,
   },
   {
     name: '反馈控制',
+    practice: exercises.feedback,
     tune: [
       '到位误差',
-      /^( +count = count \+ 1 if error < )(\d+(?:\.\d+)?)(?= else 0)/gm,
+      /^( +count = count \+ 1 if error *< *)(\d+(?:\.\d+)?)(?= +else 0)/gm,
       [0.1, 1, 3],
       '°',
     ],
@@ -66,14 +75,16 @@ hold(0.5)`,
   },
   {
     name: '自由编程',
+    practice: exercises.compose,
     tune: ['最后一转', /^(for target in \(15, 30, )(-?\d+)(?=\):)/gm, [0, 45, 60], '°'],
     title: '设计自己的动作',
     joint: 'waist_yaw',
-    intro: '打开关节表，挑几个关节编排动作。试试让 G1 向左转腰时抬起左臂，再用躯干陀螺仪验证转动方向。',
+    intro: '转腰后试着再抬左臂。删掉 move 前的 #，就能让 Python 执行这一行。点左肩查看抬臂曲线。',
     code: `# 逐段转腰，记录躯干角速度
 for target in (15, 30, 45):
     move(0.4, waist_yaw=target)
     print("转速", round(gyro("z"), 1), "°/s")
+#move(0.6, left_shoulder_roll=60)
 hold(0.6)
 home(1.2)
 hold(0.4)`,
@@ -81,7 +92,8 @@ hold(0.4)`,
   },
   {
     name: '测距迎宾',
-    tune: ['连续命中', /^(needed = )(\d+)(?=\s*$)/gm, [1, 2, 3], '次'],
+    practice: exercises.greet,
+    tune: ['连续命中', /^(needed *= *)(\d+)(?= *(?:#|$))/gm, [1, 2, 3], '次'],
     title: '目标靠近时再挥手',
     joint: 'right_elbow',
     scenes: ['approach', 'pass', 'far', 'empty'],
@@ -108,7 +120,8 @@ else:
   },
   {
     name: '转腰搜索',
-    tune: ['扫描步长', /^(step = )(\d+)(?=\s*$)/gm, [5, 10, 40], '°'],
+    practice: exercises.search,
+    tune: ['扫描步长', /^(step *= *)(\d+)(?= *(?:#|$))/gm, [5, 10, 40], '°'],
     title: '转动躯干寻找目标',
     joint: 'waist_yaw',
     scenes: ['left', 'right', 'front', 'empty'],
@@ -137,7 +150,8 @@ hold(0.4)`,
   },
   {
     name: '虚拟相机',
-    tune: ['转腰角度', /^(move\(1, waist_yaw=)(-?\d+)(?=\))/gm, [-18, 0, 18], '°'],
+    practice: exercises.camera,
+    tune: ['转腰角度', /^(move\(1, *waist_yaw *= *)(-?\d+(?:\.\d+)?)(?= *\))/gm, [-18, 0, 18], '°'],
     title: '让相机跟着躯干转动',
     vision: true,
     joint: 'waist_yaw',
@@ -156,7 +170,8 @@ hold(1)`,
   },
   {
     name: '视觉识别',
-    tune: ['最小面积', /^(area = )(\d+)(?=\s*$)/gm, [5, 50, 100], ' px'],
+    practice: exercises.detect,
+    tune: ['最小面积', /^(area *= *)(\d+)(?= *(?:#|$))/gm, [5, 50, 100], ' px'],
     title: '找出指示灯，排除小红点',
     vision: true,
     joint: 'waist_yaw',
@@ -178,7 +193,8 @@ hold(1.4)`,
   },
   {
     name: '任务状态机',
-    tune: ['重试间隔', /^(delay = )(\d+(?:\.\d+)?)(?=\s*$)/gm, [0.1, 0.5, 1], ' s'],
+    practice: exercises.retry,
+    tune: ['重试间隔', /^(delay *= *)(\d+(?:\.\d+)?)(?= *(?:#|$))/gm, [0.1, 0.5, 1], ' s'],
     task: true,
     title: '识别失败后要不要重试？',
     vision: true,
@@ -209,13 +225,14 @@ task.finish()`,
   },
   {
     name: '自主巡检',
+    practice: exercises.patrol,
     tune: ['重试次数', /^( +result = task.check\(retries=)(\d+)(?=\))/gm, [0, 1, 2], '次'],
     title: '让 G1 独立巡检三个点位',
     vision: true,
     patrol: true,
     joint: 'waist_yaw',
     scenes: ['route-red', 'route-ok', 'route-lost', 'route-block'],
-    intro: '沿走廊到点、转腰看灯、记录结果、最后返回。切换到「通道受阻」，检查机器人在哪里停止前进。',
+    intro: '先观察 B 点告警后是否继续去 C 点。去掉 if 前的 #，用 break 退出循环，再由 task.finish() 返回起点。',
     code: `route = ("A", "B", "C")
 task = Task()
 for point in route:
@@ -226,8 +243,9 @@ for point in route:
     result = task.check(retries=1)
     print(point, result)
     move(0.8, waist_yaw=0)
+    #if result == "alert": break
 
 print("任务结束", task.finish())`,
-    tip: '路线用一维位置模拟移动，腰部由 MuJoCo 控制。试着在转回正面后加入 if result == "alert": break。',
+    tip: '路线用一维位置模拟移动，腰部由 MuJoCo 控制。再切到「通道受阻」，比较两种提前返程的原因。',
   },
 ];

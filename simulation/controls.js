@@ -3,15 +3,17 @@ const code = el('code');
 
 // Match one specific expression. A rewritten example stays fully editable by hand.
 let tuning;
-function parameter() {
+export function parameter() {
   const matches = [...code.value.matchAll(tuning[1])];
-  return matches.length === 1 ? matches[0] : null;
+  if (matches.length !== 1) return null;
+  const match = matches[0];
+  return { start: match.index + match[1].length, value: match[2] };
 }
 export function syncChoices() {
   const match = parameter();
   el('params').hidden = !match;
   for (const item of el('choices').children) {
-    item.setAttribute('aria-pressed', String(!!match && Number(item.value) === Number(match[2])));
+    item.setAttribute('aria-pressed', String(!!match && Number(item.value) === Number(match.value)));
   }
 }
 export function setChoices(tune) {
@@ -27,9 +29,9 @@ export function setChoices(tune) {
     button.onclick = () => {
       const match = parameter();
       if (!match) return;
-      const start = match.index + match[1].length;
-      if (Number(match[2]) !== value) {
-        code.setRangeText(String(value), start, start + match[2].length, 'select');
+      const { start } = match;
+      if (Number(match.value) !== value) {
+        code.setRangeText(String(value), start, start + match.value.length, 'select');
         code.dispatchEvent(new Event('input'));
       }
       const line = code.value.slice(0, start).split('\n').length - 1;

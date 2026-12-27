@@ -25,7 +25,7 @@ npm test
 
 - `prepare.py` 仅用 Python 标准库。固定模型提交、保留惯量和关节参数、移除浮动基座和碰撞几何。添加胸前单束测距传感器和无碰撞的圆柱目标。下载内容缓存于 `.cache/`。
 - `npm run build` 构建轻量版。再执行 `npm run build:uncompressed` 可在 `dist/` 下单独生成未压缩版，两者互不覆盖。源文件 `index.html` 是打包模板，直接打开无法运行。
-- `npm test` 使用本机 Chrome 打开实际构建文件，通过 Playwright 的离线模式检查十课、Python 编辑、导出、异常恢复和无 WebGL 场景。使用 Edge 时在 PowerShell 中先设 `$env:BROWSER_CHANNEL = "msedge"`。
+- `npm test` 使用本机 Chrome 打开实际构建文件，通过 Playwright 的离线模式检查十课跟练、Python 编辑、导出、异常恢复和无 WebGL 场景。使用 Edge 时在 PowerShell 中先设 `$env:BROWSER_CHANNEL = "msedge"`。
 - 只改页面或课程后重新运行 `npm run build` 和 `npm test` 即可。构建目录和第三方缓存不提交。分发时保留页面「使用指南」内的来源和许可，详见[第三方说明](../third-party-notices/README.md)。
 
 要单独测试未压缩版，可在 PowerShell 中运行以下命令。测试会禁用浏览器的 gzip 解压接口，检查页面是否能独立运行。
@@ -56,6 +56,8 @@ try { npm test } finally { Remove-Item Env:LAB_UNCOMPRESSED }
 | 入口 | 适合尝试的修改 |
 | --- | --- |
 | [lessons.js](lessons.js) | 编写一课，指定默认观测关节、代码、实验问题和提示 |
+| [exercises.js](exercises.js) | 给课程指定观察目标、练习场景和修改点，用关节轨迹、测距采样或事件记录验证结果 |
+| [practice.js](practice.js) | 分步显示引导，选中代码，记录本次打开页面内的各课进度。比较实验只保留用于对照的读数 |
 | [controls.js](controls.js) | 处理选课、脚本覆盖确认和参数切换。每课的 `tune` 指定参数名、匹配表达式、候选值和单位 |
 | [api.py](api.py) | 在 MicroPython 中用现有接口组合新的动作和反馈条件 |
 | [physics.js](physics.js) | 对比线性和三次插值，观察目标与仿真角度的误差 |

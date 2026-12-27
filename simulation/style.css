@@ -116,7 +116,7 @@ header {
 #tabs button[aria-current=true] { color: var(--blue); background: #eaf1ff; font-weight: 600; }
 #tabs b { font-weight: 400; color: var(--muted); }
 #tabs button[aria-current=true] b { color: inherit; }
-#tabs button[aria-current=true]:after { content: '✓'; margin-left: auto; }
+#tabs button.passed:after { content: '✓'; margin-left: auto; font-weight: 700; color: var(--green); }
 @keyframes reveal { from { opacity: 0; transform: translateY(-5px); } }
 main {
   display: grid;
@@ -414,10 +414,68 @@ h2 svg { color: var(--blue); }
   padding-inline: var(--pad);
   border-bottom: 1px solid #e9eef5;
 }
-.filebar h2 { margin-right: auto; font-size: 16px; }
+.filebar h2 { font-size: 16px; }
 .filebar button { padding: 0; min-width: 33px; }
 .filebar svg { width: 17px; }
 .filebar h2 svg { width: 20px; }
+#practiceToggle {
+  margin: 0 auto 0 6px;
+  padding: 0 6px;
+  gap: 5px;
+  min-height: 32px;
+  font-size: 13px;
+}
+#practiceToggle:before {
+  content: '';
+  flex: none;
+  width: 23px;
+  height: 14px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 7px center, white 4.5px, transparent 5px) #98a6b9;
+}
+#practiceToggle[aria-pressed=true] { color: var(--blue); }
+#practiceToggle[aria-pressed=true]:before {
+  background: radial-gradient(circle at 16px center, white 4.5px, transparent 5px) var(--blue);
+}
+#practice, #instruction {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+#practice {
+  flex: none;
+  padding: 4px var(--pad);
+  min-height: 44px;
+  background: #edf4ff;
+  color: #254475;
+  font-size: 14px;
+}
+#step {
+  flex: none;
+  color: var(--blue);
+  font: 600 13px var(--mono);
+}
+#stepAction {
+  margin-left: auto;
+  padding: 0 9px;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #ffffffd9;
+  color: var(--blue);
+  border: 1px solid #d4e3fa;
+}
+#stepAction:hover { border-color: currentColor; }
+#practice[data-step=done] { color: #0a6457; background: #e6f7f2; }
+#practice[data-step=done] #step { font-size: 17px; color: var(--green); }
+#practice[data-step=done] #stepAction { color: #006f5e; border-color: #b8e5d9; }
+#highlight .practiceTarget {
+  color: #133f9a;
+  border-radius: 3px;
+  background: #dbeaff;
+  box-shadow: 0 0 0 2px #dbeaff, 0 2px 0 2px #598bf3;
+}
 #run, #approve {
   padding-inline: 17px;
   margin-left: 9px;
@@ -638,6 +696,10 @@ td:nth-child(2),
   .source { font-size: 14px; }
   .feedback h2 svg { display: none; }
 }
+@media (min-width: 941px) and (max-width: 1160px) {
+  .filebar h2 svg { display: none; }
+  #run { padding-inline: 13px; }
+}
 @media (max-width: 940px) {
   :root { --head: 56px; --controls: 54px; --graph: 205px; }
   main { display: flex; height: auto; min-height: 0; flex-direction: column; }
@@ -702,6 +764,10 @@ td:nth-child(2),
   #play, #reset { min-width: 30px; min-height: 32px; width: 32px; }
   #speed { width: 61px; font-size: 12px; padding-inline: 3px; }
   .filebar { gap: 0; }
+  #practice { font-size: 13px; min-height: 42px; }
+  #practice, #instruction { gap: 7px; }
+  #stepAction { padding-inline: 7px; }
+  #practiceToggle { margin-left: 3px; padding: 0 4px; font-size: 12px; }
   .filebar h2 { font-size: 14px; gap: 6px; }
   #run { padding-inline: 12px; font-size: 13px; gap: 5px; }
   .source { font-size: 13px; }
@@ -715,9 +781,14 @@ td:nth-child(2),
   .details { padding-inline: 14px; }
   td { font-size: 12px; }
 }
+@media (max-width: 400px) {
+  .filebar h2 svg { display: none; }
+}
 @media (max-width: 380px) {
   :root { --pad: 10px; }
-  .filebar h2 svg, #params svg, #run svg { display: none; }
+  #params svg, #run svg { display: none; }
+  .filebar button { min-width: 30px; }
+  #run { padding-inline: 9px; margin-left: 4px; }
   .brand { font-size: 0; }
   .resources button { width: 29px; }
   .resources svg { width: 16px; }
@@ -725,6 +796,10 @@ td:nth-child(2),
   #choices button { min-width: 42px; padding-inline: 5px; font-size: 12px; }
   #tabs button { gap: 8px; }
   .playbar { gap: 4px; }
+}
+@media (max-width: 350px) {
+  .filebar h2 { display: none; }
+  #practiceToggle { margin-left: 0; }
 }
 @media (forced-colors: active) {
   #code { color: CanvasText; }

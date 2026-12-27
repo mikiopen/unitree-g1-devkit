@@ -58,6 +58,138 @@ async function end(page) {
   await status(page, '运行完成');
 }
 
+test('Ten guided edits, from the first reading to an early patrol return', async (t) => {
+  const page = await pageFor(t, true);
+  const panel = page.locator('#practice');
+  const action = page.locator('#stepAction');
+  const code = page.locator('#code');
+  const step = () => panel.getAttribute('data-step');
+  const edits = [
+    ['-60', '-90', /-59\.4° → -89/],
+    ['2', '3', /2 次 → 3 次/],
+    ['3', '0.1', /10 次/],
+    ['#move', null, /先转腰再抬臂/],
+    ['3', '1', /误触发/],
+    ['5', '40', /17 次 → 3 次/],
+    ['18', '-18', /绿灯向左移/],
+    ['50', '5', /小红点/],
+    ['1', '0.1', /未知/],
+    ['#if', null, /跳过 C/],
+  ];
+  const noOverflow = () => page.evaluate(() => {
+    const bar = document.querySelector('.filebar');
+    return document.documentElement.scrollWidth <= innerWidth && bar.scrollWidth <= bar.clientWidth;
+  });
+  assert.equal(edits.length, lessons.length);
+  for (const [i, [from, to, outcome]] of edits.entries()) {
+    if (i === 1) await page.setViewportSize({ width: 360, height: 780 });
+    if (i === 6) await page.setViewportSize({ width: 390, height: 844 });
+    await status(page, '示例预览');
+    assert.equal(await step(), '1');
+    assert.equal(await page.innerText('#lessonName'), lessons[i].name);
+    if (i === 4 || i === 7) {
+      assert.equal(await action.innerText(), '切换场景');
+      await action.click();
+      await status(page, '示例预览');
+      assert.equal(await page.inputValue(i === 4 ? '#scene' : '#visionScene'), i === 4 ? 'pass' : 'lamp-off');
+    }
+    if (!i) await page.click('#run');
+    await end(page);
+    assert.equal(await step(), '2');
+    assert.ok((await page.innerText('.practiceTarget')).startsWith(from));
+    assert.ok(await noOverflow());
+    await action.click();
+    if (to !== null) {
+      const selected = await code.evaluate((c) => c.value.slice(c.selectionStart, c.selectionEnd));
+      assert.equal(selected, from);
+      await page.keyboard.insertText(to);
+    } else {
+      assert.equal(await code.inputValue(), lessons[i].code.replace(from, from.slice(1)));
+    }
+    assert.equal(await step(), '3');
+    assert.equal(await page.locator('#tabs .passed').count(), i);
+    await page.click('#run');
+    await status(page, '播放中');
+    assert.equal(await action.innerText(), '看结果');
+    await action.click();
+    await status(page, '运行完成');
+    assert.match(await page.innerText('#prompt'), outcome);
+    assert.equal(await step(), 'done');
+    assert.ok(await noOverflow());
+    assert.equal(await page.locator('#tabs .passed').count(), i + 1);
+    await action.click();
+  }
+  assert.ok(await page.isVisible('#tabs'));
+});
+
+test('Guide respects the draft, checks evidence and stays optional', async (t) => {
+  const page = await pageFor(t, true);
+  const step = () => page.getAttribute('#practice', 'data-step');
+  const code = page.locator('#code');
+  await end(page);
+  await page.click('#practiceToggle');
+  assert.ok(await page.isHidden('#practice'));
+  assert.equal(await page.locator('.practiceTarget').count(), 0);
+  await page.click('#choices button[value="-30"]');
+  await page.click('#practiceToggle');
+  assert.match(await code.inputValue(), /=-30/);
+  assert.equal(await step(), '2');
+  await page.click('#next');
+  await status(page, '示例预览');
+  await page.click('#prev');
+  await status(page, '待运行');
+  assert.equal(await step(), '2');
+  assert.match(await code.inputValue(), /=-30/);
+  await page.click('#choices button[value="-90"]');
+  assert.equal(await step(), '3');
+  await execute(page, (await code.inputValue()) + '\nhold(0)');
+  await status(page, '运行出错');
+  assert.equal(await page.innerText('#stepAction'), '定位');
+  await page.click('#stepAction');
+  assert.equal(await code.evaluate((c) => c.value.slice(c.selectionStart, c.selectionEnd)), 'hold(0)');
+  await execute(page, 'move(1.2, right_shoulder_roll = -90)\nhome()\nprint("右臂抬高了")');
+  await end(page);
+  assert.equal(await step(), '3');
+  assert.match(await page.innerText('#prompt'), /检查右肩/);
+  assert.equal(await page.locator('#tabs .passed').count(), 0);
+  await execute(page, lessons[0].code.replace('=-60', ' = -90.0'));
+  await end(page);
+  assert.equal(await step(), 'done');
+  await page.click('#stepAction');
+  await status(page, '示例预览');
+  await page.click('#prev');
+  await status(page, '待运行');
+  assert.equal(await step(), 'done');
+  await page.click('#restore');
+  await page.click('#approve');
+  await status(page, '示例预览');
+  assert.equal(await step(), '1');
+  assert.equal(await page.locator('#tabs .passed').count(), 0);
+  await selectLesson(page, 4);
+  await status(page, '示例预览');
+  const duplicate = lessons[3].code + '\n#move(0.6, left_shoulder_roll=60)';
+  await execute(page, duplicate);
+  await end(page);
+  assert.equal(await page.innerText('#stepAction'), '恢复示例');
+  await page.click('#stepAction');
+  await page.click('#decline');
+  assert.equal(await code.inputValue(), duplicate);
+  await selectLesson(page, 5);
+  await status(page, '示例预览');
+  await execute(page, lessons[4].code.replace('needed = 3', 'needed = 1'));
+  await end(page);
+  assert.equal(await page.innerText('#stepAction'), '切换场景');
+  assert.equal(await page.locator('#tabs .passed').count(), 0);
+  await page.click('#stepAction');
+  await status(page, '待运行');
+  assert.equal(await page.inputValue('#scene'), 'pass');
+  assert.equal(await step(), '3');
+  assert.match(await code.inputValue(), /needed = 1/);
+  await page.click('#run');
+  await end(page);
+  assert.equal(await step(), 'done');
+});
+
 test('Offline file, real Python, playback, editing, joint limits and error recovery', async (t) => {
   const page = await pageFor(t);
   assert.equal(await page.locator('#joint option').count(), 29);

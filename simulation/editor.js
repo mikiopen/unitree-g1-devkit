@@ -6,6 +6,7 @@ const locate = document.querySelector('#locateError');
 const details = document.querySelector('#errorDetails');
 const trace = document.querySelector('#traceback');
 let errorIndex = -1;
+let practiceStart = -1;
 
 function positionMark() {
   if (errorIndex < 0) return;
@@ -36,6 +37,28 @@ export function clearError() {
   lineMark.hidden = locate.hidden = details.hidden = true;
   trace.textContent = '';
   code.removeAttribute('aria-invalid');
+}
+
+// The highlight layer shares the exact character offsets of the textarea.
+export function practiceTarget(target, focus = false) {
+  practiceStart = target?.start ?? -1;
+  highlight.querySelector('.practiceTarget')?.classList.remove('practiceTarget');
+  if (!target) return;
+  const span = highlight.querySelector('[data-start="' + practiceStart + '"]');
+  span?.classList.add('practiceTarget');
+  if (!focus && document.activeElement === code) return;
+  if (focus) {
+    code.focus({ preventScroll: true });
+    code.setSelectionRange(practiceStart, practiceStart + target.length);
+    code.scrollIntoView({ block: 'nearest' });
+  }
+  if (!span) return;
+  if (span.offsetTop < code.scrollTop + 3 ||
+      span.offsetTop + span.offsetHeight > code.scrollTop + code.clientHeight - 3) {
+    code.scrollTop = Math.max(0, span.offsetTop - code.clientHeight / 2 + span.offsetHeight / 2);
+  }
+  code.scrollLeft = Math.max(0, span.offsetLeft + Math.min(span.offsetWidth, 50) - code.clientWidth + 28);
+  scroll();
 }
 
 export function describeError(message) {
@@ -81,6 +104,8 @@ export function refresh() {
     const span = document.createElement('span');
     span.className = ['comment', 'str', 'num', 'fn', 'kw'][match.slice(1).findIndex(Boolean)];
     span.textContent = match[0];
+    span.dataset.start = match.index;
+    if (match.index === practiceStart) span.classList.add('practiceTarget');
     fragment.append(span);
     start = match.index + match[0].length;
   }
