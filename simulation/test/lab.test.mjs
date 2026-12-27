@@ -330,6 +330,15 @@ test('Search follows the measured ray, and coarse sampling can miss a visible ta
   assert.ok(rows.some((row) => row[1] && row[2] === '0'));
   assert.equal(rows.filter((row) => row[2] === '1').length, 3);
   assert.ok(rows.every((row) => row[2] === '0' || row[1] === ''));
+  // Inspect the first narrow layout synchronously, before a resize callback can run.
+  const narrow = await page.locator('.plot').evaluate((plot) => {
+    plot.style.width = '340px';
+    const cursor = plot.querySelector('#chartCursor');
+    const result = { right: plot.clientWidth - cursor.offsetLeft, width: plot.scrollWidth };
+    plot.style.removeProperty('width');
+    return result;
+  });
+  assert.deepEqual(narrow, { right: 14, width: 340 });
   await page.setViewportSize({ width: 360, height: 780 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await selectLesson(page, 1);

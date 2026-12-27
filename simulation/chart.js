@@ -12,6 +12,13 @@ export function chartPosition(event) {
   return Math.min(1, Math.max(0, fraction));
 }
 
+// CSS resolves the current plot width before ResizeObserver redraws its canvas.
+// Keep the same fixed margins as the time axis, even on the first narrow frame.
+function timeOffset(index, frames) {
+  const fraction = index / Math.max(1, frames.length - 1);
+  return `calc(${left}px + (100% - ${left + right}px) * ${fraction})`;
+}
+
 export function plot(frames, joint, cursor) {
   const w = canvas.clientWidth,
     h = canvas.clientHeight,
@@ -24,7 +31,7 @@ export function plot(frames, joint, cursor) {
     cache = { frames, joint, w, h, dpr, ...drawCurve(frames, joint, w, h, dpr) };
   }
   cursorLine.hidden = frames.length <= 1;
-  cursorLine.style.left = cache.x(cursor) + 'px';
+  cursorLine.style.left = timeOffset(cursor, frames);
   cursorLine.style.setProperty('--mark', cache.y(frames[cursor].q[joint]) - 6 + 'px');
 }
 
@@ -89,7 +96,7 @@ function drawCurve(frames, joint, w, h, dpr) {
     ctx.fill();
     ctx.stroke();
   });
-  return { x, y };
+  return { y };
 }
 
 function hideProbe() {
@@ -101,12 +108,12 @@ function inspectPoint(event) {
     hideProbe();
     return;
   }
-  const { frames, joint, x, w } = cache;
+  const { frames, joint } = cache;
   const index = Math.round(chartPosition(event) * (frames.length - 1));
   const frame = frames[index];
   const error = Math.abs(frame.target[joint] - frame.q[joint]);
-  probe.style.left = x(index) + 'px';
-  probe.classList.toggle('flip', x(index) > Math.max(w / 2, w - 158));
+  probe.style.left = timeOffset(index, frames);
+  probe.classList.toggle('flip', index >= (frames.length - 1) / 2);
   probe.querySelector('span').textContent =
     (index / sampleHz).toFixed(2) + ' s · 误差 ' + error.toFixed(2) + '°';
   probe.hidden = false;
