@@ -32,7 +32,9 @@ const server = createServer(async (req, res) => {
     res.setHeader('Content-Length', (await handle.stat()).size);
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "sandbox allow-scripts allow-downloads; frame-ancestors 'none'");
+    // Give the standalone loopback page its own storage origin. Disallow framing.
+    res.setHeader('Content-Security-Policy',
+      "sandbox allow-scripts allow-downloads allow-same-origin; frame-ancestors 'none'");
     if (download) res.setHeader('Content-Disposition', 'attachment; filename="' + file + '"');
     if (req.method === 'HEAD') res.end();
     else await pipeline(handle.createReadStream(), res);

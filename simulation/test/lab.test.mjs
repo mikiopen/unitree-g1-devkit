@@ -81,6 +81,7 @@ test('Ten guided edits, from the first reading to an early patrol return', async
     return document.documentElement.scrollWidth <= innerWidth && bar.scrollWidth <= bar.clientWidth;
   });
   assert.equal(edits.length, lessons.length);
+  const snapshots = [];
   for (const [i, [from, to, outcome]] of edits.entries()) {
     if (i === 1) await page.setViewportSize({ width: 360, height: 780 });
     if (i === 6) await page.setViewportSize({ width: 390, height: 844 });
@@ -117,9 +118,126 @@ test('Ten guided edits, from the first reading to an early patrol return', async
     assert.equal(await step(), 'done');
     assert.ok(await noOverflow());
     assert.equal(await page.locator('#tabs .passed').count(), i + 1);
+    snapshots.push(await code.inputValue());
     await action.click();
   }
   assert.ok(await page.isVisible('#tabs'));
+  await page.reload();
+  await status(page, '待运行');
+  assert.equal(await page.innerText('#lessonName'), lessons.at(-1).name);
+  assert.equal(await page.locator('#tabs .passed').count(), lessons.length);
+  for (let i = lessons.length - 1; i >= 0; i--) {
+    if (i < lessons.length - 1) await page.click('#prev');
+    assert.equal(await code.inputValue(), snapshots[i]);
+    assert.equal(await step(), 'done');
+    assert.match(await page.innerText('#prompt'), edits[i][2]);
+    assert.ok(await page.isDisabled('#play'));
+  }
+  await page.click('#restore');
+  await page.click('#approve');
+  await status(page, '示例预览');
+  await page.reload();
+  await status(page, '示例预览');
+  assert.equal(await code.inputValue(), lessons[0].code);
+  assert.equal(await step(), '1');
+  assert.equal(await page.locator('#tabs .passed').count(), lessons.length - 1);
+});
+
+test('Resume the last lesson, observation, scene and exact edits without running a draft', async (t) => {
+  const page = await pageFor(t, true);
+  const step = () => page.getAttribute('#practice', 'data-step');
+  await end(page);
+  await page.reload();
+  await status(page, '示例预览');
+  assert.equal(await step(), '2');
+  assert.equal(await page.innerText('.practiceTarget'), '-60');
+  await page.click('#choices button[value="-90"]');
+  await page.reload();
+  await status(page, '待运行');
+  assert.equal(await step(), '3');
+  assert.ok(await page.isDisabled('#play'));
+  await page.click('#run');
+  await end(page);
+  assert.match(await page.innerText('#prompt'), /-59\.4° → -89/);
+  await selectLesson(page, 8);
+  await status(page, '示例预览');
+  await page.click('#stepAction');
+  await status(page, '示例预览');
+  await page.click('#practiceToggle');
+  const draft = '# 未写完\nraise ValueError("请勿自动运行")\n';
+  await page.fill('#code', draft);
+  await page.reload();
+  await status(page, '待运行');
+  assert.equal(await page.innerText('#lessonName'), lessons[7].name);
+  assert.equal(await page.inputValue('#visionScene'), 'lamp-off');
+  assert.equal(await page.inputValue('#code'), draft);
+  assert.equal(await page.innerText('#log'), '');
+  assert.ok(await page.isHidden('#practice'));
+  assert.equal(await page.locator('#tabs .passed').count(), 1);
+  await page.click('#run');
+  await status(page, '运行出错');
+  assert.match(await page.innerText('#log'), /请勿自动运行/);
+  await page.fill('#code', '');
+  await page.reload();
+  await status(page, '待运行');
+  assert.equal(await page.inputValue('#code'), '');
+  await page.evaluate(() => localStorage.setItem('unrelated', 'keep'));
+  await page.click('#help');
+  assert.match(await page.innerText('#studySummary'), /1 \/ 10/);
+  await page.click('#clearStudy');
+  await page.click('#decline');
+  assert.equal(await page.inputValue('#code'), '');
+  await page.click('#clearStudy');
+  await Promise.all([page.waitForEvent('load'), page.click('#approve')]);
+  await status(page, '示例预览');
+  assert.equal(await page.inputValue('#code'), lessons[0].code);
+  assert.equal(await page.locator('#tabs .passed').count(), 0);
+  assert.ok(await page.isVisible('#practice'));
+  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), ['unrelated']);
+});
+
+test('Bad or unavailable storage never prevents offline lessons or claims an unsaved edit', async (t) => {
+  const page = await pageFor(t, true);
+  await page.fill('#code', '# 保留这份草稿');
+  await page.evaluate(() => {
+    localStorage.setItem('g1-lab:v1:lesson:wave', 'invalid json');
+    localStorage.setItem('g1-lab:v1:lesson:greet', JSON.stringify({
+      scene: 'unknown', code: 5, progress: { passed: 'not a boolean' },
+    }));
+  });
+  await page.reload();
+  await status(page, '待运行');
+  assert.equal(await page.inputValue('#code'), '# 保留这份草稿');
+  assert.equal(await page.innerText('#storageNotice'), '部分记录损坏');
+  await selectLesson(page, 2);
+  await status(page, '示例预览');
+  assert.equal(await page.inputValue('#code'), lessons[1].code);
+  await selectLesson(page, 5);
+  await status(page, '示例预览');
+  assert.equal(await page.inputValue('#scene'), 'approach');
+  assert.equal(await page.locator('#tabs .passed').count(), 0);
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+  });
+  await page.fill('#code', 'print(42)');
+  assert.equal(await page.innerText('#storageNotice'), '本机未保存');
+  await page.click('#run');
+  await status(page, '运行完成');
+  assert.match(await page.innerText('#log'), /42/);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('blocked', 'SecurityError'); },
+    });
+  });
+  await page.reload();
+  await status(page, '示例预览');
+  assert.equal(await page.innerText('#storageNotice'), '本机未保存');
+  await page.fill('#code', 'print(7)');
+  await selectLesson(page, 2);
+  await status(page, '示例预览');
+  await selectLesson(page, 1);
+  assert.equal(await page.inputValue('#code'), 'print(7)');
+  assert.equal(await page.innerText('#storageNotice'), '本机未保存');
 });
 
 test('Guide respects the draft, checks evidence and stays optional', async (t) => {

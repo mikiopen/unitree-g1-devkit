@@ -555,6 +555,21 @@ h2 svg { color: var(--blue); }
 }
 #hint { margin-left: auto; padding-inline: 4px; color: var(--blue); }
 .output .strip { gap: 8px; }
+#storageNotice { padding: 0 5px; min-height: 28px; font-size: 12px; }
+#storageNotice[data-state=saved], #storageNotice[data-state=restored] { color: var(--green); }
+#storageNotice[data-state=unavailable], #storageNotice[data-state=damaged] { color: #a64b06; }
+.output.error #storageNotice { display: none; }
+.studyControls {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+#clearStudy { color: #a53321; padding-inline: 6px; }
+#clearStudy:hover { background: #fff1ec; }
 #status { margin-left: auto; }
 #errorLine {
   position: absolute;

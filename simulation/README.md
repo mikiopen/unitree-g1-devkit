@@ -45,11 +45,19 @@ try { npm test } finally { Remove-Item Env:LAB_UNCOMPRESSED }
 | 未压缩版 | `/g1/` | `/g1/download/` |
 | 轻量版 | `/g1/lite/` | `/g1/lite/download/` |
 
+### 本地进度
+
+直接打开 HTML 时，请用同一个浏览器配置和原文件路径继续学习。用 `npm run serve` 时，本机同一端口的两个版本共用进度。存储受限时页面会提示「本机未保存」，仍可下载脚本。学习数据只写入浏览器，不写入仓库或提交到服务器。
+
+构建产物不会打包学生的记录。自动预览只运行内置示例。恢复草稿时，仿真线程只初始化模型，等待学生手动运行。重新开始可在「帮助」里清除记录。
+
+### 静态部署
+
 网站部署可使用 [Nginx 配置示例](deploy/g1-lab.conf)。将两个 HTML 放入独立静态目录，按实际路径修改 `root`，在对应 HTTPS 站点的 `server` 块中引入该配置。先检查路径是否冲突，备份配置，确认 `nginx -t` 通过后再平滑重载。无需公开源码目录或在服务器上运行 Python、Node.js 或 MuJoCo。
 
 示例使用 `gzip_static` 发送同名 `.html.gz` 副本，可在构建后用 `gzip -kn -9 G1-Lab*.html` 生成。服务器未启用该模块时可移除 `gzip_static on` 这一行。传输解码后应与原 HTML 字节一致。更新页面时一并更新或移除旧的 `.gz` 副本。
 
-网页通过响应头启用浏览器沙箱，允许执行课程代码和下载实验结果。发布后检查两版第 10 课能依次得到 A 正常、B 告警、C 正常，返回起点后可导出 CSV。
+仓库的 Nginx 示例保留隔离沙箱，允许执行课程代码和下载实验结果，但不提供浏览器持久存储。需要自动续学时可下载 HTML 或使用本机预览。发布后检查两版第 10 课能依次得到 A 正常、B 告警、C 正常，返回起点后可导出 CSV。
 
 ## 给开发者
 
@@ -57,7 +65,8 @@ try { npm test } finally { Remove-Item Env:LAB_UNCOMPRESSED }
 | --- | --- |
 | [lessons.js](lessons.js) | 编写一课，指定默认观测关节、代码、实验问题和提示 |
 | [exercises.js](exercises.js) | 给课程指定观察目标、练习场景和修改点，用关节轨迹、测距采样或事件记录验证结果 |
-| [practice.js](practice.js) | 分步显示引导，选中代码，记录本次打开页面内的各课进度。比较实验只保留用于对照的读数 |
+| [practice.js](practice.js) | 分步显示引导，选中代码，恢复完成标记和用于前后对照的读数 |
+| [study.js](study.js) | 按稳定的课程 ID 分开读写浏览器本地记录。新课使用独立 ID，调整顺序时保留原 ID |
 | [controls.js](controls.js) | 处理选课、脚本覆盖确认和参数切换。每课的 `tune` 指定参数名、匹配表达式、候选值和单位 |
 | [api.py](api.py) | 在 MicroPython 中用现有接口组合新的动作和反馈条件 |
 | [physics.js](physics.js) | 对比线性和三次插值，观察目标与仿真角度的误差 |

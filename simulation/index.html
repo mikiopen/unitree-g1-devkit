@@ -145,7 +145,7 @@
         <button id="restore" title="恢复示例" aria-label="恢复示例"><svg><use href="#resetIcon"/></svg></button>
         <button id="open" aria-label="打开脚本" title="打开脚本"><svg><use href="#openIcon"/></svg></button>
         <input type="file" id="file" accept=".py,.txt" hidden>
-        <button id="save" aria-label="保存脚本" title="保存脚本"><svg><use href="#saveIcon"/></svg></button>
+        <button id="save" aria-label="下载当前脚本" title="下载当前脚本"><svg><use href="#saveIcon"/></svg></button>
         <button id="expand" aria-pressed="false" title="展开代码区"><svg><use href="#expandIcon"/></svg><span class="sr">展开</span></button>
         <button id="run" title="运行代码 (Ctrl + Enter)" disabled><svg><use href="#playIcon"/></svg><span>运行代码</span></button>
       </div>
@@ -171,6 +171,7 @@
     <section class="output">
       <div class="strip">
         <h2><svg><use href="#promptIcon"/></svg>输出</h2>
+        <button id="storageNotice" hidden title="查看本机学习记录" aria-live="polite"></button>
         <button id="locateError" hidden title="跳到出错行"></button>
         <button id="errorDetails" hidden>详情</button>
         <span id="status" role="status">加载中</span>
@@ -193,7 +194,13 @@
     <section id="helpBody">
       <h3>第一次使用</h3>
       <p>先点「运行代码」看示例。点跟练条里的行号，直接输入新数值，或选下方的参数。再运行一次，对照结果。第 4、10 课可以点「去掉 #」启用一行代码。</p>
-      <p>点课名选课，绿勾表示本次打开页面后完成的跟练。点「跟练」可收起引导。复位只重置仿真，恢复示例会替换本课代码并重置本课跟练。</p>
+      <p>点课名选课，绿勾表示已完成。点「跟练」可收起引导。复位只重置仿真，恢复示例会替换本课代码并重置本课跟练。</p>
+      <h3>本机学习记录</h3>
+      <p>课程进度和代码保存在当前浏览器。重新打开同一文件或本机地址，继续上次的课。修改过的代码需手动运行。</p>
+      <div class="studyControls">
+        <span id="studySummary" role="status"></span>
+        <button id="clearStudy">清除本机记录</button>
+      </div>
       <h3>看懂反馈</h3>
       <p>点关节看角度和曲线，多轴关节可以换方向。拖动模型旋转视角，双击空白处复原。</p>
       <p>虚线是目标角度，实线是仿真读数。鼠标悬停或手指按住曲线看误差，拖动回放。选中时间轴后用左右方向键微调。</p>
@@ -205,7 +212,7 @@
       <p>第 07 至 10 课在本机生成 160 × 96 的走廊图像，不读取电脑摄像头。点画面查看 RGB，点「图像」保存原图。识别框标在取样帧上，可以点击下方的事件回看，也可下载事件 CSV。</p>
       <p>第 10 课沿已知直线模拟底座移动，前进时相机朝走廊，转腰 90° 后朝向左墙。各站结果单独保留。遇到已知路障会停止前进并返回。路线图显示位置，「G1 姿态」只显示相对底座的关节运动，不模拟步态或动态平衡。</p>
       <h3>编写自己的脚本</h3>
-      <p>使用内置 MicroPython 和「关节与指令」中的函数。按 Ctrl + Enter 运行，在代码区外按空格播放或暂停。切换课程会暂存编辑内容，关闭页面前请点下载图标保存。下次用文件夹图标打开，仅运行你信任的代码。</p>
+      <p>按 Ctrl + Enter 运行，在代码区外按空格播放或暂停。换设备或清理浏览器数据前，请下载脚本备份。用文件夹图标打开，只运行你信任的代码。</p>
       <h3>电脑卡顿时</h3>
       <p>点「实体视图」切到骨架。没有 WebGL 2 时会自动使用骨架。</p>
       <h3>仿真边界</h3>

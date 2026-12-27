@@ -25,21 +25,23 @@ function targetFor({ goal, enable }) {
   return { start: line.index + hash, length: line[0].indexOf(enable) - hash, ready: false };
 }
 
-export function createPractice(lessons, navigate, finishPlayback) {
+export function createPractice(lessons, study, navigate, finishPlayback) {
   const panel = el('practice');
   const toggle = el('practiceToggle');
   const action = el('stepAction');
-  const progress = lessons.map(() => ({}));
-  let enabled = true;
+  const { progress } = study;
+  let enabled = study.guided;
+  toggle.setAttribute('aria-pressed', String(enabled));
   let index = 0;
   let state = 'idle';
 
-  function mark(passed) {
-    const item = el('tabs').children[index];
+  function mark(i) {
+    const item = el('tabs').children[i];
+    const passed = !!progress[i].passed;
     item.classList.toggle('passed', passed);
-    item.setAttribute('aria-label', lessons[index].name + (passed ? '，已完成跟练' : ''));
-    progress[index].passed = passed;
+    item.setAttribute('aria-label', lessons[i].name + (passed ? '，已完成跟练' : ''));
   }
+  progress.forEach((_, i) => mark(i));
   function instruction(step, text, label, handler) {
     panel.dataset.step = step;
     el('step').textContent = step === 'done' ? '✓' : step + '/3';
@@ -110,6 +112,7 @@ export function createPractice(lessons, navigate, finishPlayback) {
   toggle.onclick = () => {
     enabled = !enabled;
     toggle.setAttribute('aria-pressed', String(enabled));
+    study.setGuided(enabled);
     paint();
   };
   return {
@@ -117,7 +120,7 @@ export function createPractice(lessons, navigate, finishPlayback) {
       index = i;
       if (restore) {
         progress[index] = {};
-        mark(false);
+        mark(index);
       }
       state = 'idle';
       paint();
@@ -144,8 +147,12 @@ export function createPractice(lessons, navigate, finishPlayback) {
         if (!data.preview && targetFor(task)?.ready) {
           memory.result = task.verify(data, scene, memory.baseline);
           memory.missed = !memory.result;
-          if (memory.result) mark(true);
+          if (memory.result) {
+            memory.passed = true;
+            mark(index);
+          }
         }
+        study.save(index);
       }
       paint();
     },

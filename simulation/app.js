@@ -9,10 +9,27 @@ import { scenarios } from './scenes.js';
 import { drawRange } from './range-view.js';
 import { createVisionView } from './vision-view.js';
 import { createPractice } from './practice.js';
+import { openStudy } from './study.js';
 
 const el = (id) => document.getElementById(id);
-const drafts = lessons.map((l) => l.code);
-const selectedScenes = lessons.map((l) => l.scenes?.[0] ?? 'empty');
+let noticeTimer;
+function saveNotice(state) {
+  const notice = el('storageNotice');
+  const labels = {
+    restored: '已恢复进度',
+    saved: '已自动保存',
+    unavailable: '本机未保存',
+    damaged: '部分记录损坏',
+  };
+  clearTimeout(noticeTimer);
+  notice.dataset.state = state;
+  if (notice.textContent !== labels[state]) notice.textContent = labels[state];
+  notice.hidden = false;
+  if (state === 'saved' || state === 'restored')
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, 2200);
+}
+const study = openStudy(lessons, saveNotice);
+const { drafts, scenes: selectedScenes } = study;
 const stage = document.querySelector('.stage');
 const showVision = createVisionView((at) => {
   if (!task && recording && !recording.empty) {
@@ -232,7 +249,10 @@ async function run(preview = false) {
   report('计算中', '');
   practice.update(preview ? 'busy' : 'run');
   try {
-    const result = await lab.run(code.value, current.signal, selectedScenes[active]);
+    // An edited draft may be unfinished. Initialize just the model on reopen.
+    const empty = preview && code.value !== lessons[active].code;
+    const source = preview ? (empty ? null : lessons[active].code) : code.value;
+    const result = await lab.run(source, current.signal, selectedScenes[active]);
     if (current !== task) return;
     task = null;
     if (!limits) populate(result.limits);
@@ -241,7 +261,7 @@ async function run(preview = false) {
     updatePicker(active, true);
     el('loading').hidden = true;
     if (preview) practice.update('idle');
-    loadRecording({ ...result, preview });
+    loadRecording({ ...result, preview, empty });
     if (!preview && result.frames.length > 1) {
       if (matchMedia('(max-width:940px)').matches)
         (stage.hidden ? el('visionPanel') : stage).scrollIntoView();
@@ -283,12 +303,14 @@ function choose(index, restore = false) {
   code.scrollTop = code.scrollLeft = 0;
   refresh();
   practice.choose(index, restore);
+  if (restore) study.save(index);
+  else if (ready) study.select(index);
   if (limits) selector.value = limits.findIndex((l) => l.name === lesson.joint);
   if (code.value === lesson.code) run(true);
   else render(0);
 }
 const updatePicker = lessonPicker(lessons, choose);
-const practice = createPractice(lessons, choose, () => {
+const practice = createPractice(lessons, study, choose, () => {
   if (task || !recording || recording.empty) return;
   cursor = recording.frames.length - 1;
   setPlaying(false);
@@ -299,6 +321,7 @@ code.oninput = () => {
   refresh();
   if (ready && (task || !recording?.empty || recording.failed)) clearRecording();
   practice.update('edit');
+  study.save(active);
 };
 el('run').onclick = () => run();
 function expandCode(expanded) {
@@ -344,6 +367,7 @@ el('expand').onclick = () => expandCode(el('expand').getAttribute('aria-pressed'
 
 el('scene').onchange = el('visionScene').onchange = (event) => {
   selectedScenes[active] = event.target.value;
+  study.save(active);
   clearRecording();
   practice.update('idle');
   // Only the bundled example may run automatically after a scene change.
@@ -460,10 +484,26 @@ function info(section) {
   const titles = { helpBody: '使用指南', refBody: '关节与指令', lessonBody: '本课提示', traceback: '错误详情' };
   el('infoTitle').textContent = titles[section];
   for (const key of Object.keys(titles)) el(key).hidden = key !== section;
+  if (section === 'helpBody') {
+    const count = study.progress.filter((p) => p.passed).length;
+    const storage = el('storageNotice').dataset.state;
+    el('studySummary').textContent = storage === 'unavailable'
+      ? '无法保存到本机，请下载脚本备份。'
+      : storage === 'damaged'
+        ? '部分记录无法读取，其他课程仍可使用。'
+        : '已完成 ' + count + ' / ' + lessons.length + ' 课';
+  }
   el('info').showModal();
   document.querySelector('.details').scrollTop = 0;
 }
 el('help').onclick = () => info('helpBody');
+el('storageNotice').onclick = () => info('helpBody');
+el('clearStudy').onclick = () => {
+  confirmEdit('清除本浏览器中十节课的草稿和跟练进度？', '清除并重新开始', () => {
+    if (study.clear()) location.reload();
+    else el('studySummary').textContent = '未能清除全部记录，请检查浏览器存储设置。';
+  });
+};
 el('reference').onclick = () => info('refBody');
 el('hint').onclick = () => info('lessonBody');
 el('errorDetails').onclick = () => info('traceback');
@@ -473,7 +513,7 @@ el('info').onclick = (e) => {
 };
 
 async function init() {
-  choose(0);
+  choose(study.initial);
   code.readOnly = true;
   try {
     lab = await loadLab(BUNDLE);
