@@ -10,7 +10,8 @@ FORBIDDEN_NAMES = {
     "private-sync.md", "source-manifest.json", "extension-manifest.json",
     "credential-migration.json", "version-history.md", "validation-record.json",
 }
-TEXT_SUFFIXES = {".md", ".py", ".json", ".yaml", ".yml", ".toml", ".txt", ".ini", ".conf"}
+TEXT_SUFFIXES = {".md", ".py", ".json", ".yaml", ".yml", ".toml", ".txt", ".ini", ".conf",
+                 ".html", ".js", ".mjs", ".css"}
 PERSONAL_PATH = re.compile(r"(?i)(?:[A-Z]:\\Users\\[^\\\s]+|/home/[^/\s]+|/Users/[^/\s]+)")
 EMAIL = re.compile(r"(?<![\w.+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![\w.-])", re.I)
 

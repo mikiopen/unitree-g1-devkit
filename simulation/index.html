@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src blob:; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<title>G1 动作实验室</title>
+<style>/* STYLE */</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="helpIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .4-1 1-1 2m0 3v.1"/></symbol>
+  <symbol id="resetIcon" viewBox="0 0 24 24"><path d="M4 5v6h6M4.5 10a8 8 0 1 1 1 7"/></symbol>
+  <symbol id="focusIcon" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="playIcon" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
+  <symbol id="pauseIcon" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
+  <symbol id="bookIcon" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+  <symbol id="openIcon" viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h9v3M3 19l3-8h16l-3 8H3"/></symbol>
+  <symbol id="saveIcon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="chartIcon" viewBox="0 0 24 24"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></symbol>
+  <symbol id="leftIcon" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="downIcon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="listIcon" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1.3"/><rect x="14" y="4" width="7" height="7" rx="1.3"/><rect x="3" y="15" width="7" height="6" rx="1.3"/><rect x="14" y="15" width="7" height="6" rx="1.3"/></symbol>
+  <symbol id="cubeIcon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10"/></symbol>
+  <symbol id="expandIcon" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+  <symbol id="shrinkIcon" viewBox="0 0 24 24"><path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m16 0h-5v5"/></symbol>
+  <symbol id="promptIcon" viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m8-1h7"/></symbol>
+  <symbol id="ideaIcon" viewBox="0 0 24 24"><path d="M9 18h6v-1c0-3 3.8-3.4 3.8-8A6.8 6.8 0 0 0 5.2 9c0 4.6 3.8 5 3.8 8zm1 3h4"/></symbol>
+  <symbol id="codeIcon" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="slidersIcon" viewBox="0 0 24 24"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="2.7"/><circle cx="15" cy="17" r="2.7"/></symbol>
+</svg>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M4 9 18 2l14 7v17l-14 8L4 26z" fill="#2359ec" stroke="none"/><path d="M10 14v8l8 4 8-4v-4h-7m6-5-7-4-8 5" stroke="#fff" stroke-width="2.7"/></svg>G1<span>动作实验室</span></div>
+  <div class="lessons">
+    <button id="prev" aria-label="上一课" title="上一课" disabled><svg><use href="#leftIcon"/></svg></button>
+    <button id="picker" aria-controls="tabs" aria-expanded="false" title="选择课程" disabled>
+      <svg><use href="#listIcon"/></svg><b id="number">01</b><span id="lessonName">抬臂</span><svg><use href="#downIcon"/></svg>
+    </button>
+    <button id="next" aria-label="下一课" title="下一课" disabled><svg><use href="#leftIcon"/></svg></button>
+    <nav aria-label="选择实验" id="tabs" hidden></nav>
+  </div>
+  <div class="resources">
+    <button id="reference" title="关节与指令" aria-label="关节与指令"><svg><use href="#bookIcon"/></svg><span>指令</span></button>
+    <button id="help" title="使用指南" aria-label="使用指南"><svg><use href="#helpIcon"/></svg><span>帮助</span></button>
+  </div>
+</header>
+<main>
+  <section class="viewer" aria-label="G1 仿真">
+    <div class="stage">
+      <canvas id="robot" aria-label="G1 三维模型"></canvas>
+      <canvas id="skeleton" hidden aria-label="G1 关节骨架"></canvas>
+      <button id="lite" title="切换实体与骨架视图"><svg><use href="#cubeIcon"/></svg><span>实体视图</span></button>
+      <button id="focusStage" title="放大视图" aria-label="放大视图" aria-pressed="false"><svg><use href="#expandIcon"/></svg></button>
+      <div class="view-tools">
+        <button id="zoomIn" aria-label="放大" title="放大"><svg><path d="M3 9h12M9 3v12"/></svg></button>
+        <button id="zoomOut" aria-label="缩小" title="缩小"><svg><path d="M3 9h12"/></svg></button>
+        <button id="camera" aria-label="恢复视角" title="恢复视角"><svg><use href="#focusIcon"/></svg></button>
+      </div>
+      <canvas id="axes" width="144" height="144" aria-hidden="true"></canvas>
+      <div id="jointHover" hidden aria-hidden="true"></div>
+      <div id="marker" hidden>
+        <div class="readout">
+          <b></b><em></em>
+          <div id="axisOptions" hidden role="group" aria-label="切换同一部位的关节"></div>
+        </div>
+      </div>
+      <div id="loading" role="status">加载模型…</div>
+      <button id="backToVision" hidden>返回相机</button>
+    </div>
+    <section id="visionPanel" aria-label="相机与巡检" hidden>
+      <div class="visionBar">
+        <strong>虚拟相机</strong>
+        <select id="visionScene" aria-label="视觉场景"></select>
+        <button id="snapshot" title="保存没有叠加标记的原始画面"><svg><use href="#saveIcon"/></svg>图像</button>
+        <button id="viewPose">G1 姿态</button>
+      </div>
+      <div class="visionBoard">
+        <div class="feed">
+          <div id="monitor">
+            <canvas id="rgb" width="160" height="96" aria-label="虚拟摄像头画面，点击读像素"></canvas>
+            <canvas id="overlay" width="640" height="384" aria-hidden="true"></canvas>
+          </div>
+        </div>
+        <div class="visionData">
+          <div><span>像素 <span id="pixelXY"></span></span><b><i id="swatch"></i><span id="pixelRGB"></span></b></div>
+          <div><span>识别结果</span><b id="found">未取样</b><small id="centroid"></small></div>
+          <div><span id="phaseLabel">任务状态</span><b id="phase"></b></div>
+        </div>
+      </div>
+      <div id="route" hidden>
+        <div class="routeTrack">
+          <div id="position"></div>
+          <div id="barrier" hidden></div>
+          <div id="waypoints"></div>
+        </div>
+        <span id="metres"></span>
+      </div>
+      <div class="eventBar">
+        <button id="allEvents" aria-pressed="false" hidden>全部事件</button>
+        <div id="eventList" aria-label="点击事件回看画面"></div>
+        <button id="eventCsv" title="导出完整事件记录"><svg><use href="#saveIcon"/></svg>记录</button>
+      </div>
+    </section>
+    <section id="rangePanel" aria-label="距离传感器实验" hidden>
+      <div class="sceneControls">
+        <label for="scene">场景</label>
+        <select id="scene"></select>
+      </div>
+      <canvas id="map" width="390" height="224" aria-label="俯视图，橙点代表目标，蓝线代表测距方向"></canvas>
+      <div class="rangeResult">
+        <span>胸前测距</span><strong id="reading">—</strong>
+        <button id="sensorCsv" title="导出测距与关节反馈 CSV" aria-label="导出测距数据" disabled><svg><use href="#saveIcon"/></svg></button>
+      </div>
+    </section>
+    <div class="playbar">
+      <button id="play" aria-label="播放" title="播放" disabled><svg><use href="#playIcon"/></svg></button>
+      <button id="reset" disabled title="复位" aria-label="复位"><svg><use href="#resetIcon"/></svg></button>
+      <span id="time">0.00 s</span>
+      <input type="range" id="timeline" min="0" step="1" max="0" value="0" aria-label="仿真时间" disabled>
+      <span id="duration">0.00 s</span>
+      <select id="speed" aria-label="播放速度" title="播放速度">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option>
+      </select>
+    </div>
+    <section class="feedback">
+      <div class="strip">
+        <h2><svg><use href="#chartIcon"/></svg>关节反馈</h2>
+        <select id="joint" aria-label="观察关节"></select>
+        <button id="csv" disabled title="导出关节 CSV" aria-label="导出关节 CSV"><svg><use href="#saveIcon"/></svg></button>
+        <div class="legend goal">目标 <b id="target">—</b></div>
+        <div class="legend actual">实际 <b id="actual">—</b></div>
+      </div>
+      <div class="plot">
+        <canvas id="chart" aria-label="目标角度和实际角度随时间变化的曲线"></canvas>
+        <div id="chartCursor" aria-hidden="true" hidden></div>
+        <div id="probe" aria-hidden="true" hidden><span></span></div>
+      </div>
+    </section>
+  </section>
+  <section class="workbench">
+    <div class="editor">
+      <div class="filebar">
+        <h2><svg><use href="#codeIcon"/></svg>Python</h2>
+        <button id="restore" title="恢复示例" aria-label="恢复示例"><svg><use href="#resetIcon"/></svg></button>
+        <button id="open" aria-label="打开脚本" title="打开脚本"><svg><use href="#openIcon"/></svg></button>
+        <input type="file" id="file" accept=".py,.txt" hidden>
+        <button id="save" aria-label="保存脚本" title="保存脚本"><svg><use href="#saveIcon"/></svg></button>
+        <button id="expand" aria-pressed="false" title="展开代码区"><svg><use href="#expandIcon"/></svg><span class="sr">展开</span></button>
+        <button id="run" title="运行代码 (Ctrl + Enter)" disabled><svg><use href="#playIcon"/></svg><span>运行代码</span></button>
+      </div>
+      <div class="source">
+        <div id="errorLine" aria-hidden="true" hidden></div>
+        <pre id="lines" aria-hidden="true"></pre>
+        <pre id="highlight" aria-hidden="true"></pre>
+        <textarea spellcheck="false" id="code" wrap="off" autocapitalize="off" autocomplete="off" aria-label="Python 代码"></textarea>
+      </div>
+    </div>
+    <div class="quick">
+      <div id="params" role="group" aria-labelledby="paramLabel">
+        <svg><use href="#slidersIcon"/></svg><span id="paramLabel"></span><div id="choices"></div>
+      </div>
+      <button id="hint" title="本课提示"><svg><use href="#ideaIcon"/></svg>提示</button>
+    </div>
+    <section class="output">
+      <div class="strip">
+        <h2><svg><use href="#promptIcon"/></svg>输出</h2>
+        <button id="locateError" hidden title="跳到出错行"></button>
+        <button id="errorDetails" hidden>详情</button>
+        <span id="status" role="status">加载中</span>
+      </div>
+      <pre id="log" tabindex="0"></pre>
+    </section>
+  </section>
+</main>
+<dialog id="confirmEdit" aria-labelledby="question">
+  <div class="confirmBody">
+    <h2 id="question"></h2>
+    <div><button value="cancel" id="decline" autofocus>取消</button><button value="yes" id="approve">确定</button></div>
+  </div>
+</dialog>
+<dialog id="info" aria-labelledby="infoTitle">
+  <div class="strip"><h2 id="infoTitle"></h2><button id="close" aria-label="关闭">×</button></div>
+  <div class="details">
+    <pre id="traceback" hidden></pre>
+    <section id="lessonBody"><h3 id="title"></h3><p id="intro"></p><p id="tip"></p></section>
+    <section id="helpBody">
+      <h3>第一次使用</h3>
+      <p>点顶部课名选课。试着点「右肩角度」中的 −90°，看看代码里哪一行变了，再点「运行代码」。点「提示」查看本课练习。复位只重置仿真，恢复示例会替换代码。</p>
+      <h3>看懂反馈</h3>
+      <p>点关节看角度和曲线，多轴关节可以换方向。拖动模型旋转视角，双击空白处复原。</p>
+      <p>虚线是目标角度，实线是仿真读数。鼠标悬停或手指按住曲线看误差，拖动回放。选中时间轴后用左右方向键微调。</p>
+      <p>点击关节反馈旁的下载按钮保存整段仿真的实际关节角度。时间单位为秒，角度单位为弧度，列号与关节表中的编号对应。</p>
+      <h3>测距迎宾与转腰搜索</h3>
+      <p>第 05、06 课使用额外添加的虚拟单束测距传感器。俯视图的上方是初始正前方，橙点是圆柱目标，蓝线表示测距方向。虚线代表未命中，实线止于命中位置。俯视图不跟随三维视角旋转。</p>
+      <p>在场景下拉框中切换目标。改过代码后要手动运行。曲线上的圆点标出调用 distance() 的时刻，橙色实心点代表命中，空心点代表未命中。测距读数旁的下载按钮导出整段记录，空值代表未命中，reads 是本帧取样次数，关节角单位为度。</p>
+      <h3>虚拟相机与巡检</h3>
+      <p>第 07 至 10 课在本机生成 160 × 96 的走廊图像，不读取电脑摄像头。点画面查看 RGB，点「图像」保存原图。识别框标在取样帧上，可以点击下方的事件回看，也可下载事件 CSV。</p>
+      <p>第 10 课沿已知直线模拟底座移动，前进时相机朝走廊，转腰 90° 后朝向左墙。各站结果单独保留。遇到已知路障会停止前进并返回。路线图显示位置，「G1 姿态」只显示相对底座的关节运动，不模拟步态或动态平衡。</p>
+      <h3>编写自己的脚本</h3>
+      <p>使用内置 MicroPython 和「关节与指令」中的函数。按 Ctrl + Enter 运行，在代码区外按空格播放或暂停。切换课程会暂存编辑内容，关闭页面前请点下载图标保存。下次用文件夹图标打开，仅运行你信任的代码。</p>
+      <h3>电脑卡顿时</h3>
+      <p>点「实体视图」切到骨架。没有 WebGL 2 时会自动使用骨架。</p>
+      <h3>仿真边界</h3>
+      <p>本实验用 MuJoCo 计算 29 个关节的运动。骨盆固定，地面只用于显示，不计算碰撞、落脚或平衡。没有连接真机的功能。请勿将示例参数用作实机指令。</p>
+      <details><summary>模型来源和开源许可</summary><pre id="notice"></pre></details>
+    </section>
+    <section id="refBody">
+      <p>角度用度，时长用秒，按 0.02 秒取整。单次实验总时长不超过 30 秒。下列函数已载入，无需导入模块。</p>
+      <dl>
+        <dt>move(1, left_shoulder_roll=60)</dt><dd>用 1 秒平滑调整到绝对角度。多个关节用逗号分隔。</dd>
+        <dt>hold(0.5)</dt><dd>保持当前控制目标，让仿真继续 0.5 秒。</dd>
+        <dt>home(1)</dt><dd>用 1 秒回到初始站姿的关节目标。</dd>
+        <dt>angle("left_shoulder_roll")</dt><dd>读取当前关节的仿真角度。可用 print 输出。</dd>
+        <dt>gyro("z")</dt><dd>读取躯干绕 x、y 或 z 轴的角速度，单位为度每秒。</dd>
+        <dt>distance()</dt><dd>读取胸前射线到目标表面的距离，单位为米。没有命中时返回 None。第 01 至 04 课没有测距目标。</dd>
+        <dt>wave()</dt><dd>用右臂挥手一次，再让肩、肘回到调用前读到的角度。整段动作耗时 2.9 秒。</dd>
+        <dt>photo = camera()</dt><dd>第 07 至 10 课可拍照。photo.pixel(x, y) 返回 RGB，列 x 为 0 至 159，行 y 为 0 至 95。</dd>
+        <dt>photo.detect(min_area=50, contrast=65)</dt><dd>按红或绿通道相对其余两通道的优势分割像素，在四邻域内搜索最大色块。返回含 color、area、cx、cy、box 的字典，未找到返回 None。</dd>
+        <dt>task = Task()</dt><dd>每次运行共用一个任务，task.state 读取当前状态。单点流程从 ready 进入 inspect，再用 task.enter("ok")、alert 或 unknown 记录结果。需要重试时走 inspect → retry → inspect，最多重试三次。</dd>
+        <dt>task.go("A", speed=0.8)</dt><dd>仅用于第 10 课。沿走廊移动到 A、B 或 C，速度为 0.5 至 1.5 米每秒。到达返回 True，受阻返回 False。请先朝向检查点再拍照。</dd>
+        <dt>task.check(retries=1)</dt><dd>拍照识别，绿灯返回 ok，红灯返回 alert，无结果时等待 0.8 秒再试，重试耗尽返回 unknown。可传 min_area 和 contrast。</dd>
+        <dt>task.finish()</dt><dd>单点检查结束任务。第 10 课沿原路返回起点后结束，受阻返回 aborted，其他情况返回 done。每站的检查结果独立记录。</dd>
+      </dl>
+      <h3>关节表</h3>
+      <p>以下范围仅表示模型的关节限位，动作仍可能发生穿模。</p>
+      <table><thead><tr><th>编号</th><th>关节</th><th>代码名称</th><th>角度范围</th></tr></thead><tbody id="joints"></tbody></table>
+    </section>
+  </div>
+</dialog>
+<script>/* APP */</script>
+</body>
+</html>

@@ -11,6 +11,7 @@ unitree-g1-devkit/
 │  └─ tracks/             不同学习目标的路线
 ├─ g1devkit/              设备契约、教学工具与领域层代码
 ├─ examples/              本机可运行的最小实验
+├─ simulation/            离线 G1 动作实验室源码与构建工具
 ├─ adapters/reference/    不可直接部署的静态契约示例
 ├─ configs/               可公开的示例配置
 ├─ tests/                 单元测试

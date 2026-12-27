@@ -1,0 +1,513 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { chromium } from 'playwright-core';
+import { lessons } from '../lessons.js';
+
+const raw = process.env.LAB_UNCOMPRESSED === '1';
+const url = new URL(raw ? '../dist/G1-Lab-Uncompressed.html' : '../dist/G1-Lab.html', import.meta.url)
+  .href;
+
+async function pageFor(t, fallback = false, options = {}) {
+  const browser = await chromium.launch({
+    channel: process.env.BROWSER_CHANNEL || 'chrome',
+    args: fallback ? ['--disable-webgl'] : [],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    offline: true,
+    viewport: { width: 1366, height: 768 },
+    ...options,
+  });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('request', (r) => {
+    if (/^https?:/.test(r.url())) errors.push(r.url());
+  });
+  t.after(() => assert.deepEqual(errors, []));
+  if (raw) {
+    await page.addInitScript(() => {
+      delete globalThis.DecompressionStream;
+    });
+  }
+  page.setDefaultTimeout(12000);
+  await page.goto(url);
+  await status(page, '示例预览');
+  assert.equal((await page.title()).includes('未压缩版'), raw);
+  return page;
+}
+async function selectLesson(page, number) {
+  await page.click('#picker');
+  await page
+    .locator('#tabs button')
+    .nth(number - 1)
+    .click();
+  assert.ok(await page.locator('#tabs').isHidden());
+}
+
+async function status(page, text) {
+  await page.waitForFunction((value) => document.querySelector('#status').textContent === value, text);
+}
+async function execute(page, code) {
+  await page.locator('#code').fill(code);
+  await page.click('#run');
+}
+async function end(page) {
+  await page.waitForFunction(() => !document.querySelector('#timeline').disabled);
+  await page.locator('#timeline').press('End');
+  await status(page, '运行完成');
+}
+
+test('Offline file, real Python, playback, editing, joint limits and error recovery', async (t) => {
+  const page = await pageFor(t);
+  assert.equal(await page.locator('#joint option').count(), 29);
+  assert.equal(await page.locator('#duration').innerText(), '2.00 s');
+  assert.equal(await page.locator('#actual').innerText(), '-11.5°');
+  await page.click('#run');
+  await status(page, '运行完成');
+  assert.equal(await page.locator('#target').innerText(), '-60.0°');
+  assert.equal(await page.locator('#actual').innerText(), '-59.4°');
+  assert.match(await page.innerText('#log'), /右肩角度 -59.4/);
+  const exported = page.waitForEvent('download');
+  await page.click('#csv');
+  const csv = await exported;
+  const rows = (await readFile(await csv.path(), 'utf8')).trim().split('\n');
+  assert.equal(rows.length, 102);
+  assert.equal(rows[0].split(',').at(-1), 'q28_rad');
+  assert.ok(Math.abs(Number(rows[101].split(',')[24]) + (59.4 * Math.PI) / 180) < 0.001);
+  const saved = page.waitForEvent('download');
+  await page.click('#save');
+  assert.equal(await readFile(await (await saved).path(), 'utf8'), lessons[0].code);
+  await execute(page, lessons[0].code.replace('=-60', '=-90'));
+  await end(page);
+  assert.equal(await page.innerText('#target'), '-90.0°');
+  assert.ok(parseFloat(await page.innerText('#actual')) < -88);
+  await page.click('#reset');
+  assert.equal(await page.innerText('#actual'), '-11.5°');
+  await page.click('#play');
+  await status(page, '播放中');
+  await page.click('#play');
+  assert.equal(await page.locator('#play').getAttribute('title'), '播放');
+  for (const [bad, reason] of [
+    ['move(1,right_elbow=-999)', '目标角度'],
+    ['move(1,shoulderr=0)', '找不到关节'],
+    ['hold(0)', '时长'],
+    ['hold(0.1)\nhold(30)', '总时长'],
+    ['move(1,', 'SyntaxError'],
+  ]) {
+    await execute(page, bad);
+    await status(page, '运行出错');
+    assert.ok((await page.innerText('#log')).includes(reason), await page.innerText('#log'));
+  }
+  await execute(page, 'print("恢复成功")');
+  await status(page, '运行完成');
+  assert.match(await page.innerText('#log'), /恢复成功/);
+  await page.click('#reference');
+  assert.equal(await page.locator('#joints tr').count(), 29);
+  await page.click('#close');
+});
+
+test('Low graphics mode, loops, feedback changes control flow, gyroscope and saved drafts', async (t) => {
+  const page = await pageFor(t, true);
+  assert.equal(await page.innerText('#lite'), '骨架视图');
+  await selectLesson(page, 2);
+  await status(page, '示例预览');
+  await end(page);
+  assert.match(await page.innerText('#log'), /挥手次数 2/);
+  await selectLesson(page, 3);
+  await status(page, '示例预览');
+  await end(page);
+  assert.match(await page.innerText('#log'), /开始转腰/);
+  await page.selectOption('#joint', { label: '转腰' });
+  assert.equal(await page.innerText('#target'), '35.0°');
+  const modified = lessons[2].code.replace('error < 3', 'error < 0.1');
+  await execute(page, modified);
+  await end(page);
+  assert.match(await page.innerText('#log'), /等待超时/);
+  assert.equal(await page.innerText('#target'), '0.0°');
+  await selectLesson(page, 4);
+  await status(page, '示例预览');
+  await end(page);
+  assert.match(await page.innerText('#log'), /转速 [1-9]/);
+  await selectLesson(page, 3);
+  assert.equal(await page.inputValue('#code'), modified);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await execute(page, 'while True:\n    pass');
+  await status(page, '计算中');
+  await page.click('#reset');
+  assert.equal(await page.locator('#run').isEnabled(), true);
+  await execute(page, 'while True:\n    pass');
+  await status(page, '运行出错');
+  assert.match(await page.innerText('#log'), /计算超时/);
+  assert.ok(await page.isHidden('#locateError'));
+  assert.ok(await page.isHidden('#errorDetails'));
+  await execute(page, 'print(42)');
+  await status(page, '运行完成');
+  assert.match(await page.innerText('#log'), /42/);
+});
+
+test('Python errors identify student code, preserve full details and clear after edits', async (t) => {
+  const page = await pageFor(t, true);
+  const code = page.locator('#code');
+  const source = 'def check():\n    hold(0)\ncheck()';
+  await execute(page, source);
+  await status(page, '运行出错');
+  assert.equal(await page.innerText('#locateError'), '第 2 行');
+  assert.equal(await code.getAttribute('aria-invalid'), 'true');
+  assert.match(await page.innerText('#log'), /时长/);
+  assert.doesNotMatch(await page.innerText('#log'), /Traceback|g1_lab\.py/);
+  await page.click('#errorDetails');
+  assert.match(await page.innerText('#traceback'), /line 2, in check[\s\S]*g1_lab\.py/);
+  await page.keyboard.press('Escape');
+  await page.click('#locateError');
+  const selection = () => code.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd));
+  assert.equal(await selection(), '    hold(0)');
+  await code.fill('hold(0.2)');
+  assert.ok(await page.isHidden('#errorLine'));
+  assert.ok(await page.isHidden('#errorDetails'));
+  assert.equal(await code.getAttribute('aria-invalid'), null);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await execute(page, '# a\n'.repeat(35) + 'move(1,\n');
+  await status(page, '运行出错');
+  assert.equal(await page.innerText('#locateError'), '第 36 行');
+  await page.click('#locateError');
+  assert.equal(await selection(), 'move(1,');
+  const mark = await page.locator('#errorLine').boundingBox();
+  const editor = await code.boundingBox();
+  assert.ok(mark.y >= editor.y && mark.y + mark.height <= editor.y + editor.height);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await execute(page, 'print(42)');
+  await status(page, '运行完成');
+  assert.ok(await page.isHidden('#locateError'));
+});
+
+for (const fallback of [false, true]) {
+  test('Joint picking, alternate axes and non-destructive curve inspection, ' +
+      (fallback ? 'skeleton' : 'model'), async (t) => {
+    const page = await pageFor(t, fallback);
+    const select = (i) => page.selectOption('#joint', String(i));
+    const position = async (i) => {
+      await select(i);
+      const box = await page.locator('#marker').boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    const knee = await position(9);
+    const shoulder = await position(23);
+    await page.mouse.move(...knee);
+    assert.ok(await page.isVisible('#jointHover'));
+    await page.mouse.click(...knee);
+    assert.equal(await page.inputValue('#joint'), '9');
+    assert.ok(await page.isHidden('#axisOptions'));
+    await page.mouse.click(...shoulder);
+    await page.locator('#axisOptions button').filter({ hasText: '右肩旋转' }).click();
+    assert.equal(await page.inputValue('#joint'), '24');
+    assert.ok(await page.isHidden('#axisOptions'));
+    await page.mouse.move(...knee);
+    await page.mouse.down();
+    await page.mouse.move(knee[0] + 50, knee[1]);
+    await page.mouse.up();
+    assert.equal(await page.inputValue('#joint'), '24');
+    await select(23);
+    const plot = await page.locator('#chart').boundingBox();
+    const middle = plot.x + 47 + (plot.width - 61) / 2;
+    await page.mouse.move(middle, plot.y + 30);
+    assert.match(await page.innerText('#probe'), /1.00 s · 误差 [\d.]+°/);
+    assert.equal(await page.innerText('#time'), '0.00 s');
+    await page.mouse.click(middle, plot.y + 30);
+    assert.ok(await page.isHidden('#probe'));
+    assert.equal(await page.innerText('#time'), '1.00 s');
+    const cursor = await page.locator('#chartCursor').boundingBox();
+    assert.ok(Math.abs(cursor.x - middle) < 1);
+    const pausedKnee = await position(9);
+    await select(23);
+    await page.mouse.click(...pausedKnee);
+    assert.equal(await page.inputValue('#joint'), '9');
+    assert.equal(await page.innerText('#time'), '1.00 s');
+  });
+}
+
+test('Touch selection and curve inspection on a narrow screen', async (t) => {
+  const page = await pageFor(t, true, {
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 375, height: 812 },
+  });
+  const shoulder = await page.locator('#marker').boundingBox();
+  await page.touchscreen.tap(shoulder.x + shoulder.width / 2, shoulder.y + shoulder.height / 2);
+  await page.locator('#axisOptions button').filter({ hasText: '右肩旋转' }).tap();
+  assert.equal(await page.inputValue('#joint'), '24');
+  await page.selectOption('#joint', '23');
+  const chart = page.locator('#chart');
+  await chart.scrollIntoViewIfNeeded();
+  await chart.evaluate((el) => {
+    el.addEventListener('pointerdown', () => {
+      const probe = document.querySelector('#probe');
+      if (!probe.hidden) el.dataset.sample = probe.textContent;
+    }, { once: true });
+  });
+  const box = await chart.boundingBox();
+  await chart.tap({ position: { x: 47 + (box.width - 61) / 2, y: 30 } });
+  assert.match(await chart.getAttribute('data-sample'), /1\.00 s · 误差 [\d.]+°/);
+  assert.ok(await page.isHidden('#probe'));
+  assert.equal(await page.innerText('#time'), '1.00 s');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+async function selectScene(page, id) {
+  await page.selectOption('#scene', id);
+  await status(page, '示例预览');
+  await end(page);
+}
+
+async function rangeRows(page) {
+  const exported = page.waitForEvent('download');
+  await page.click('#sensorCsv');
+  const csv = await exported;
+  const lines = (await readFile(await csv.path(), 'utf8')).trim().split('\n');
+  assert.equal(lines.shift(), 'time_s,distance_m,reads,waist_yaw_deg,right_elbow_deg');
+  return lines.map((line) => line.split(','));
+}
+
+test('A short crossing only triggers a greeting when the sample count is reduced', async (t) => {
+  const page = await pageFor(t, true);
+  assert.ok(await page.locator('#rangePanel').isHidden());
+  await selectLesson(page, 5);
+  await status(page, '示例预览');
+  assert.equal(await page.innerText('#reading'), '2.33 m');
+  await end(page);
+  assert.match(await page.innerText('#log'), /1.40 s\] 目标靠近，挥手/);
+  assert.equal(await page.innerText('#reading'), '0.73 m');
+  const rows = await rangeRows(page);
+  assert.equal(rows.length, 216);
+  assert.equal(rows.filter((row) => row[2] === '1').length, 15);
+  assert.ok(rows.some((row) => Number(row[4]) < -40));
+  await selectScene(page, 'far');
+  assert.equal(await page.innerText('#reading'), '2.33 m');
+  assert.match(await page.innerText('#log'), /保持站姿/);
+  await selectScene(page, 'empty');
+  assert.equal(await page.innerText('#reading'), '未命中');
+  assert.doesNotMatch(await page.innerText('#log'), /连续命中/);
+  await selectScene(page, 'pass');
+  assert.match(await page.innerText('#log'), /连续命中 1[\s\S]*保持站姿/);
+  assert.doesNotMatch(await page.innerText('#log'), /连续命中 2/);
+  const crossing = await rangeRows(page);
+  assert.equal(crossing.filter((row) => row[1] && row[2] === '1').length, 1);
+  await execute(page, lessons[4].code.replace('needed = 3', 'needed = 1'));
+  await end(page);
+  assert.match(await page.innerText('#log'), /1.00 s\] 目标靠近，挥手/);
+  await page.selectOption('#scene', 'far');
+  await status(page, '待运行');
+  assert.ok(await page.locator('#sensorCsv').isDisabled());
+  assert.equal(await page.innerText('#reading'), '待运行');
+  await page.click('#run');
+  await end(page);
+  assert.match(await page.innerText('#log'), /保持站姿/);
+});
+
+test('Search follows the measured ray, and coarse sampling can miss a visible target', async (t) => {
+  const page = await pageFor(t);
+  await selectLesson(page, 6);
+  await status(page, '示例预览');
+  await page.click('#expand');
+  assert.equal(await page.innerText('#expand'), '收起');
+  await end(page);
+  assert.match(await page.innerText('#log'), /朝向 25 °/);
+  assert.equal(await page.innerText('#reading'), '1.43 m');
+  await selectScene(page, 'right');
+  assert.match(await page.innerText('#log'), /朝向 -25 °/);
+  assert.ok(Math.abs(parseFloat(await page.innerText('#actual')) + 25) < 0.2);
+  await selectScene(page, 'front');
+  assert.ok(Math.abs(parseFloat(await page.innerText('#actual'))) < 0.2);
+  await selectScene(page, 'empty');
+  assert.match(await page.innerText('#log'), /未发现目标/);
+  assert.equal(await page.innerText('#reading'), '未命中');
+  await selectScene(page, 'left');
+  await execute(page, lessons[5].code.replace('step = 5', 'step = 40'));
+  await end(page);
+  assert.match(await page.innerText('#log'), /未发现目标/);
+  const rows = await rangeRows(page);
+  assert.ok(rows.some((row) => row[1] && row[2] === '0'));
+  assert.equal(rows.filter((row) => row[2] === '1').length, 3);
+  assert.ok(rows.every((row) => row[2] === '0' || row[1] === ''));
+  await page.setViewportSize({ width: 360, height: 780 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await selectLesson(page, 1);
+  await status(page, '示例预览');
+  assert.ok(await page.locator('#rangePanel').isHidden());
+  assert.equal(await page.innerText('#expand'), '展开');
+});
+
+async function visionLesson(page, number) {
+  await selectLesson(page, number);
+  await status(page, '示例预览');
+  assert.ok(await page.locator('#visionPanel').isVisible());
+  assert.ok(await page.locator('#rangePanel').isHidden());
+}
+
+async function visionScene(page, id) {
+  await page.selectOption('#visionScene', id);
+  await status(page, '示例预览');
+  await end(page);
+}
+
+test('Offline RGB snapshots are stable, respond to waist motion and support pixel segmentation', async (t) => {
+  const page = await pageFor(t, true);
+  await visionLesson(page, 7);
+  assert.equal(await page.innerText('#pixelRGB'), '35, 223, 135');
+  await end(page);
+  assert.notEqual(await page.innerText('#pixelRGB'), '35, 223, 135');
+  await execute(
+    page,
+    'im = camera()\nmove(1,waist_yaw=18)\nprint(im.pixel(80,48), camera().pixel(80,48))',
+  );
+  await end(page);
+  const livePixel = await page.innerText('#pixelRGB');
+  assert.notEqual(livePixel, '35, 223, 135');
+  assert.equal(await page.innerText('#log'), `[1.00 s] (35, 223, 135) (${livePixel})`);
+  const shot = page.waitForEvent('download');
+  await page.click('#snapshot');
+  const png = await readFile(await (await shot).path());
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [160, 96]);
+  await execute(page, 'camera().pixel(160,0)');
+  await status(page, '运行出错');
+  assert.match(await page.innerText('#log'), /像素坐标/);
+  await visionLesson(page, 8);
+  await end(page);
+  assert.match(await page.innerText('#found'), /红灯/);
+  await visionScene(page, 'lamp-green');
+  assert.match(await page.innerText('#found'), /绿灯/);
+  await visionScene(page, 'lamp-dim');
+  assert.equal(await page.innerText('#found'), '未识别');
+  await execute(page, lessons[7].code.replace('contrast = 65', 'contrast = 35'));
+  await end(page);
+  assert.match(await page.innerText('#found'), /红灯/);
+  await page.selectOption('#visionScene', 'lamp-off');
+  await status(page, '待运行');
+  await execute(page, lessons[7].code);
+  await end(page);
+  assert.equal(await page.innerText('#found'), '未识别');
+  await execute(page, lessons[7].code.replace('area = 50', 'area = 5'));
+  await end(page);
+  assert.match(await page.innerText('#found'), /红灯/);
+  await execute(page, 'camera().detect(0)');
+  await status(page, '运行出错');
+  assert.match(await page.innerText('#log'), /最小面积/);
+});
+
+test('Task transitions distinguish delayed, missing, and red signals and reject invalid jumps', async (t) => {
+  const page = await pageFor(t, true);
+  await visionLesson(page, 9);
+  await end(page);
+  assert.match(await page.innerText('#eventList'), /等待重试[\s\S]*绿灯[\s\S]*正常/);
+  assert.match(await page.innerText('#log'), /检查结果 ok/);
+  await visionScene(page, 'lamp-off');
+  assert.match(await page.innerText('#log'), /检查结果 unknown/);
+  await visionScene(page, 'lamp-red');
+  assert.match(await page.innerText('#log'), /检查结果 alert/);
+  assert.doesNotMatch(await page.innerText('#eventList'), /等待重试/);
+  await visionScene(page, 'lamp-blink');
+  await execute(page, lessons[8].code.replace('delay = 1', 'delay = 0.1'));
+  await end(page);
+  assert.match(await page.innerText('#log'), /检查结果 unknown/);
+  await execute(page, 'Task().enter("ok")');
+  await status(page, '运行出错');
+  assert.match(await page.innerText('#log'), /不能从「就绪」/);
+});
+
+test('Patrol inspects A/B/C in order, records evidence, retries and stops before the barrier', async (t) => {
+  const page = await pageFor(t, true);
+  await visionLesson(page, 10);
+  assert.equal(await page.innerText('#metres'), '0.00 m');
+  await end(page);
+  assert.match(await page.innerText('#log'), /A ok[\s\S]*B alert[\s\S]*C ok[\s\S]*done/);
+  assert.equal(await page.innerText('#metres'), '0.00 m');
+  assert.match(await page.innerText('#waypoints'), /B 告警/);
+  const download = page.waitForEvent('download');
+  await page.click('#eventCsv');
+  const events = (await readFile(await (await download).path(), 'utf8')).trim().split('\n');
+  assert.ok(
+    events.some((row) => row.includes('route-red,3.000,B,detect,inspect,') && row.includes(',red,')),
+  );
+  await page.locator('#eventList button').filter({ hasText: 'B · 红灯' }).click();
+  assert.equal(await page.innerText('#metres'), '3.00 m');
+  assert.equal(await page.innerText('#pixelRGB'), '244, 63, 66');
+  await page.click('#viewPose');
+  assert.ok(await page.locator('#skeleton').isVisible());
+  await page.click('#backToVision');
+  await visionScene(page, 'route-ok');
+  assert.match(await page.innerText('#log'), /B ok/);
+  await visionScene(page, 'route-lost');
+  assert.match(await page.innerText('#log'), /B unknown/);
+  assert.match(await page.innerText('#eventList'), /B · 等待重试/);
+  await visionScene(page, 'route-block');
+  assert.match(await page.innerText('#log'), /通道受阻[\s\S]*aborted/);
+  assert.doesNotMatch(await page.innerText('#log'), /B ok|C ok/);
+  assert.equal(await page.innerText('#metres'), '0.00 m');
+  await page.locator('#eventList button').filter({ hasText: '通道受阻' }).click();
+  assert.equal(await page.innerText('#metres'), '2.15 m');
+  await page.setViewportSize({ width: 360, height: 770 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await selectLesson(page, 1);
+  await status(page, '示例预览');
+  assert.ok(await page.locator('#visionPanel').isHidden());
+  assert.ok(await page.locator('#skeleton').isVisible());
+});
+
+test('Lesson controls, parameter editing, simulation focus and timeline scrubbing', async (t) => {
+  const page = await pageFor(t, true);
+  assert.ok(await page.isDisabled('#prev'));
+  assert.ok(await page.isHidden('#tabs'));
+  await page.click('#picker');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('#tabs'));
+  await page.click('#hint');
+  assert.equal(await page.innerText('#intro'), lessons[0].intro);
+  await page.keyboard.press('Escape');
+  await page.click('#focusStage');
+  assert.ok(await page.isHidden('#code'));
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isVisible('#code'));
+  await page.click('#next');
+  await status(page, '示例预览');
+  assert.equal(await page.innerText('#lessonName'), '挥手');
+  await page.click('#prev');
+  await status(page, '示例预览');
+  await page.click('#choices button[value="-90"]');
+  assert.equal(await page.inputValue('#code'), lessons[0].code.replace('=-60', '=-90'));
+  await status(page, '待运行');
+  await page.locator('#code').press('Control+Enter');
+  await status(page, '播放中');
+  const box = await page.locator('#chart').boundingBox();
+  const point = (frac) => box.x + 47 + frac * (box.width - 61);
+  await page.mouse.move(point(0.25), box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(point(0.75), box.y + 30);
+  await page.mouse.up();
+  assert.equal(await page.innerText('#time'), '1.50 s');
+  await status(page, '已暂停');
+  await end(page);
+  assert.equal(await page.innerText('#target'), '-90.0°');
+  await page.click('#restore');
+  await page.click('#decline');
+  assert.match(await page.inputValue('#code'), /-90/);
+  await page.click('#restore');
+  await page.click('#approve');
+  await status(page, '示例预览');
+  assert.equal(await page.inputValue('#code'), lessons[0].code);
+  await page.fill('#code', 'print(42)');
+  assert.ok(await page.isHidden('#params'));
+  await page.setViewportSize({ width: 360, height: 780 });
+  for (let n = 2; n <= 10; n++) {
+    await selectLesson(page, n);
+    await status(page, '示例预览');
+    assert.ok(await page.isVisible('#params'));
+    assert.equal(await page.locator('#choices [aria-pressed=true]').count(), 1);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  assert.ok(await page.isDisabled('#next'));
+  assert.equal(await page.locator('#eventList button:visible').count(), 3);
+  await page.click('#allEvents');
+  assert.ok((await page.locator('#eventList button:visible').count()) > 3);
+});

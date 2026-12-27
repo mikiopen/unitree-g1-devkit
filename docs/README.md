@@ -2,6 +2,7 @@
 
 | 你要做什么 | 从这里开始 |
 | --- | --- |
+| 用浏览器控制仿真机器人 | [G1 动作实验室](g1-lab.md) |
 | 理解完整二开流程 | [六阶段学习框架](learning-framework.md) |
 | 安排学习顺序 | [学习路线](learning-path.md) |
 | 动手完成最小实验 | [实践教程](tutorials/README.md) |

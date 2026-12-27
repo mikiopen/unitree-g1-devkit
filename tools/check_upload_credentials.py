@@ -7,7 +7,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-TEXT = {".py", ".cpp", ".c", ".h", ".hpp", ".dart", ".sh", ".ps1", ".md", ".txt",
+TEXT = {".py", ".cpp", ".c", ".h", ".hpp", ".dart", ".sh", ".ps1", ".md", ".txt", ".js", ".mjs", ".css",
         ".yaml", ".yml", ".json", ".toml", ".ini", ".conf", ".service", ".env", ".xml", ".html"}
 PATTERNS = {
     "credential_literal": re.compile(

@@ -1,0 +1,50 @@
+name: G1 Lab
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'simulation/**'
+      - '.github/workflows/g1-lab.yml'
+      - 'LICENSE'
+  pull_request:
+    paths:
+      - 'simulation/**'
+      - '.github/workflows/g1-lab.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: simulation
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: simulation/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python prepare.py
+      - run: npm run build
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: G1-Lab
+          path: simulation/dist/G1-Lab.html
+          if-no-files-found: error
+      - run: npm run build:uncompressed
+      - name: Test uncompressed HTML without browser decompression
+        run: npm test
+        env:
+          LAB_UNCOMPRESSED: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: G1-Lab-Uncompressed
+          path: simulation/dist/G1-Lab-Uncompressed.html
+          if-no-files-found: error

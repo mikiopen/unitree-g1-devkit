@@ -1,0 +1,19 @@
+{
+  "name": "unitree-g1-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:uncompressed": "node build.mjs --uncompressed",
+    "serve": "node serve.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@micropython/micropython-webassembly-pyscript": "1.29.0-6",
+    "@mujoco/mujoco": "4.2.0",
+    "esbuild": "0.25.12",
+    "meshoptimizer": "0.25.0",
+    "three": "0.180.0",
+    "playwright-core": "1.56.1"
+  }
+}
