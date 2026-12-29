@@ -147,7 +147,7 @@ function makeScene(canvas, visuals) {
 }
 
 // No WebGL required for the link view. Each segment uses simulated body coordinates.
-function skeleton(canvas, frame, project, w, h, joint) {
+export function skeleton(canvas, frame, project, w, h, joint) {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');

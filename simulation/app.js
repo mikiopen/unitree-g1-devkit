@@ -10,6 +10,9 @@ import { drawRange } from './range-view.js';
 import { createVisionView } from './vision-view.js';
 import { createPractice } from './practice.js';
 import { openStudy } from './study.js';
+import { createSteps } from './steps.js';
+import { challenges } from './challenges.js';
+import { createComparison } from './compare.js';
 
 const el = (id) => document.getElementById(id);
 let noticeTimer;
@@ -29,10 +32,31 @@ function saveNotice(state) {
     noticeTimer = setTimeout(() => { notice.hidden = true; }, 2200);
 }
 const study = openStudy(lessons, saveNotice);
-const { drafts, scenes: selectedScenes } = study;
+const { drafts, attempts } = study;
+let inChallenge = study.inChallenge;
+const challenge = () => challenges[lessons[active].id];
+const scene = () => inChallenge ? attempts[active].scene : study.scenes[active];
+const starter = () => inChallenge ? challenge().starter : lessons[active].code;
+const comparison = createComparison(() => { if (playing) setPlaying(false); });
+const steps = createSteps((at) => {
+  if (at != null) cursor = at;
+  setPlaying(false);
+}, () => {
+  focusStage(false);
+  if (!recording || recording.empty || (recording.preview && !cursor && !playing)) return run(false, true);
+  if (!recording.trace?.steps.length) return report('没有可单步的语句', lastOutput);
+  steps.begin(cursor === recording.frames.length - 1 ? 0 : cursor);
+}, () => {
+  clearRecording();
+  guide('idle');
+});
+function guide(state) {
+  if (!inChallenge) practice.update(state);
+}
 const stage = document.querySelector('.stage');
 const showVision = createVisionView((at) => {
-  if (!task && recording && !recording.empty) {
+  if (!task && recording && !recording.empty && !recording.partial) {
+    steps.close();
     cursor = at;
     setPlaying(false);
   }
@@ -61,7 +85,8 @@ let lab,
   limits,
   active = 0,
   ready = false,
-  task = null;
+  task = null,
+  suspended = null;
 let recording,
   cursor = 0,
   playing = false,
@@ -136,6 +161,8 @@ function render(at) {
   cursor = Math.max(0, Math.min(frames.length - 1, at));
   const frame = frames[cursor],
     joint = Number(selector.value);
+  const end = cursor === frames.length - 1;
+  const manual = steps.render(cursor, !task && (playing || (cursor > 0 && !end)));
   const q = angleText(frame.q[joint]);
   timeline.value = cursor;
   timeline.setAttribute('aria-valuetext', (cursor / sampleHz).toFixed(2) + ' 秒');
@@ -144,15 +171,16 @@ function render(at) {
   el('target').textContent = angleText(frame.target[joint]);
   el('actual').textContent = q;
   if (!stage.hidden) show(frame, joint, label(limits[joint].name), q);
-  else showVision(recording, cursor, lessons[active], selectedScenes[active], playing);
+  else showVision(recording, cursor, lessons[active], scene(), playing, manual);
   if (!el('rangePanel').hidden) drawRange(recording.empty ? null : frame.ray);
   plot(frames, joint, cursor);
   const messages = logs
-    .filter((l) => l.at <= cursor)
+    .filter((l, i) => manual ? i < manual.logs : l.at <= cursor)
     .map((l) => '[' + (l.at / sampleHz).toFixed(2) + ' s] ' + l.text);
-  const done = cursor === frames.length - 1;
+  const done = end && !recording.partial &&
+    (!manual || (manual === recording.trace.steps.at(-1) && !recording.trace.truncated));
   if (!recording.failed && !task) {
-    const status = playing
+    const status = recording.partial ? '单步调试' : manual && !done ? '单步回放' : playing
       ? '播放中'
       : recording.empty
         ? '待运行'
@@ -166,20 +194,22 @@ function render(at) {
     report(status, messages.join('\n') || (done && !recording.empty ? '无输出' : ''));
     if (done && !playing && !recording.empty && !recording.reviewed) {
       recording.reviewed = true;
-      practice.finish(recording, selectedScenes[active]);
+      if (!inChallenge) practice.finish(recording, scene());
     }
   }
 }
 function setPlaying(value) {
+  if (value && suspended) return suspended.advance(true);
   el('axisOptions').hidden = true;
   playing = value;
   cancelAnimationFrame(animation);
   const button = el('play');
   button.querySelector('use').setAttribute('href', value ? '#pauseIcon' : '#playIcon');
-  button.title = value ? '暂停' : '播放';
+  button.title = suspended ? '继续运行剩余代码' : value ? '暂停' : '播放';
   button.setAttribute('aria-label', button.title);
   if (value) {
-    if (!recording.reviewed) practice.update('watch');
+    steps.close();
+    if (!recording.reviewed) guide('watch');
     if (cursor === recording.frames.length - 1) cursor = 0;
     lastTime = performance.now();
     progress = cursor;
@@ -207,28 +237,39 @@ function controls() {
   el('scene').disabled = !ready || busy;
   el('visionScene').disabled = !ready || busy;
   el('sensorCsv').disabled = busy || !recording || recording.empty;
+  el('debugToggle').disabled = !ready || busy;
+  el('exitSteps').disabled = busy;
+  el('challengeToggle').disabled = !ready || busy;
+  el('judge').disabled = !ready || busy;
+  el('backPractice').disabled = !ready;
   el('run').disabled = !ready || busy;
   el('run').setAttribute('aria-busy', String(busy));
   el('run').querySelector('span').textContent = busy ? '计算中' : '运行代码';
   for (const id of ['open', 'restore', 'save', 'hint', 'reference']) el(id).disabled = !ready;
   el('reset').disabled = !ready;
-  el('csv').disabled =
-    el('play').disabled =
-    timeline.disabled =
-      busy || !recording || recording.frames.length < 2;
+  const short = !recording || recording.frames.length < 2;
+  el('csv').disabled = busy || short;
+  el('play').disabled = busy || (short && !suspended);
+  timeline.disabled = busy || short || !!suspended;
   selector.disabled = !ready || busy;
 }
-function loadRecording(data) {
+function loadRecording(data, stepIndex = null, start = 0) {
   recording = data;
-  cursor = 0;
+  steps.load(data, suspended?.advance);
+  cursor = start;
   timeline.max = data.frames.length - 1;
   el('duration').textContent = ((data.frames.length - 1) / sampleHz).toFixed(2) + ' s';
   controls();
+  if (stepIndex != null && data.trace?.steps.length) return steps.show(stepIndex);
   setPlaying(false);
+  if (stepIndex != null) report('没有可单步的语句', lastOutput);
 }
 function cancel() {
+  suspended?.controller.abort();
+  suspended = null;
   task?.abort();
   task = null;
+  steps.close();
   setPlaying(false);
   controls();
 }
@@ -238,7 +279,22 @@ function clearRecording() {
     loadRecording({ frames: [{ ...recording.frames[0], reads: 0 }], logs: [], empty: true });
 }
 
-async function run(preview = false) {
+function verdict(message, state = '') {
+  el('verdict').textContent = message;
+  el('verdict').dataset.state = state;
+  el('nextChallenge').hidden = state !== 'passed' || attempts.every((item) => item.passed);
+}
+function selectScene(value) {
+  if (inChallenge) {
+    attempts[active].scene = value;
+    study.saveChallenge(active);
+  } else {
+    study.scenes[active] = value;
+    study.save(active);
+  }
+}
+
+async function run(preview = false, single = false, judge = false) {
   if (!lab) return;
   cancel();
   if (lessons[active].vision) viewMode(false);
@@ -247,22 +303,70 @@ async function run(preview = false) {
   task = current;
   controls();
   report('计算中', '');
-  practice.update(preview ? 'busy' : 'run');
+  guide(preview ? 'busy' : 'run');
   try {
     // An edited draft may be unfinished. Initialize just the model on reopen.
-    const empty = preview && code.value !== lessons[active].code;
+    const empty = preview && (inChallenge || code.value !== lessons[active].code);
     const source = preview ? (empty ? null : lessons[active].code) : code.value;
-    const result = await lab.run(source, current.signal, selectedScenes[active]);
-    if (current !== task) return;
+    let stepIndex = single ? 0 : null, resumeAt = 0;
+    function paused(snapshot, resume) {
+      if (current !== task) return;
+      task = null;
+      suspended = {
+        controller: current,
+        advance(continueAll) {
+          if (suspended?.controller !== current) return;
+          stepIndex = continueAll ? null : snapshot.trace.steps.length;
+          resumeAt = cursor;
+          suspended = null;
+          task = current;
+          controls();
+          el('forwardStep').disabled = el('backStep').disabled = true;
+          report('计算中', lastOutput);
+          resume(continueAll);
+        },
+      };
+      loadRecording(snapshot, stepIndex);
+    }
+    // Run one case at a time. Stop at the first failure and show its recording.
+    const cases = judge ? [...(challenge().cases ?? ['empty'])] : [scene()];
+    // Leave the learner's chosen scene on screen after a successful check
+    // without keeping all the other recordings or running it twice.
+    if (cases.length > 1 && cases.includes(scene())) {
+      cases.splice(cases.indexOf(scene()), 1);
+      cases.push(scene());
+    }
+    let result, failure, tested;
+    for (const [i, id] of cases.entries()) {
+      tested = id;
+      if (judge) verdict('正在验收 ' + (i + 1) + ' / ' + cases.length);
+      result = await lab.run(source, current.signal, id, single ? paused : null);
+      if (current !== task) return;
+      if (judge) {
+        failure = challenge().verify(result, id);
+        if (failure) break;
+      }
+    }
     task = null;
     if (!limits) populate(result.limits);
     if (!ready || preview) selector.value = limits.findIndex((l) => l.name === lessons[active].joint);
     ready = true;
     updatePicker(active, true);
     el('loading').hidden = true;
-    if (preview) practice.update('idle');
-    loadRecording({ ...result, preview, empty });
-    if (!preview && result.frames.length > 1) {
+    if (preview) guide('idle');
+    if (judge) {
+      if (!failure) attempts[active].passed = true;
+      selectScene(tested);
+      el(lessons[active].vision ? 'visionScene' : 'scene').value = tested;
+      practice.marks(true);
+      const prefix = cases.length > 1 ? scenarios[tested] + ' · ' : '';
+      verdict(failure ? prefix + failure : '✓ 挑战通过' + (cases.length > 1 ? ' · ' + cases.length + ' 个场景' : ''),
+        failure ? 'failed' : 'passed');
+    }
+    if (!empty) comparison.remember(result, source, tested);
+    const lastFrame = result.frames.length - 1;
+    loadRecording({ ...result, preview, empty }, stepIndex, judge ? lastFrame : resumeAt);
+    if (!preview && stepIndex == null && !judge && resumeAt < lastFrame) {
       if (matchMedia('(max-width:940px)').matches)
         (stage.hidden ? el('visionPanel') : stage).scrollIntoView();
       setPlaying(true);
@@ -275,53 +379,97 @@ async function run(preview = false) {
     if (!ready) el('loading').textContent = '加载失败，请用新版 Chrome 或 Edge 打开。';
     expandCode(false);
     report('运行出错', describeError(error.message), true);
-    practice.update('error');
+    guide('error');
+    if (judge) verdict('检查标红的代码，再点验收', 'failed');
     el('log').scrollIntoView({ block: 'nearest' });
   }
 }
 
-function choose(index, restore = false) {
+function choose(index, restore = false, challengeMode = inChallenge) {
   if (ready) clearRecording();
-  if (index !== active) {
+  if (index !== active || challengeMode !== inChallenge) {
+    comparison.clear();
     focusStage(false);
     expandCode(false);
   }
   active = index;
+  inChallenge = challengeMode;
   const lesson = lessons[index];
   viewMode(false);
   el('rangePanel').hidden = !lesson.scenes || !!lesson.vision;
   const picker = el(lesson.vision ? 'visionScene' : 'scene');
   picker.replaceChildren();
   for (const id of lesson.scenes ?? []) picker.add(new Option(scenarios[id], id));
-  picker.value = selectedScenes[index];
+  picker.value = scene();
   for (const key of ['title', 'intro', 'tip']) el(key).textContent = lesson[key];
+  document.querySelector('.workbench').classList.toggle('inChallenge', inChallenge);
+  for (const id of ['backPractice', 'challengePanel', 'verdict']) el(id).hidden = !inChallenge;
+  for (const id of ['practiceToggle', 'challengeToggle']) el(id).hidden = inChallenge;
+  el('challengeToggle').querySelector('span').textContent = attempts[index].passed ? '挑战 ✓' : '挑战';
+  el('restore').title = inChallenge ? '恢复挑战起始代码' : '恢复示例';
+  el('restore').setAttribute('aria-label', el('restore').title);
+  verdict('');
   updatePicker(index, ready);
-  if (restore) drafts[index] = lesson.code;
-  code.value = drafts[index];
+  if (inChallenge) {
+    const attempt = attempts[index];
+    if (restore) {
+      attempt.code = starter();
+      attempt.passed = false;
+    }
+    code.value = attempt.code;
+    el('title').textContent = '挑战 · ' + lesson.name;
+    el('goal').textContent = el('intro').textContent = challenge().goal;
+    el('tip').textContent = challenge().hint;
+    if (attempt.passed) verdict('✓ 已通过本题', 'passed');
+    else verdict('改好代码后，点「验收」');
+  } else {
+    if (restore) drafts[index] = lesson.code;
+    code.value = drafts[index];
+  }
   setChoices(lesson.tune);
   controls();
   code.scrollTop = code.scrollLeft = 0;
   refresh();
-  practice.choose(index, restore);
-  if (restore) study.save(index);
-  else if (ready) study.select(index);
+  practice.choose(index, restore, inChallenge);
+  practice.marks(inChallenge);
+  if (restore) {
+    if (inChallenge) study.saveChallenge(index);
+    else study.save(index);
+  } else if (ready) study.select(index, inChallenge);
   if (limits) selector.value = limits.findIndex((l) => l.name === lesson.joint);
-  if (code.value === lesson.code) run(true);
+  if (!inChallenge && code.value === lesson.code) run(true);
   else render(0);
 }
 const updatePicker = lessonPicker(lessons, choose);
 const practice = createPractice(lessons, study, choose, () => {
   if (task || !recording || recording.empty) return;
+  steps.close();
   cursor = recording.frames.length - 1;
   setPlaying(false);
 });
 code.oninput = () => {
-  drafts[active] = code.value;
-  syncChoices();
+  if (inChallenge) {
+    attempts[active].code = code.value;
+    verdict('改好代码后，点「验收」');
+  } else {
+    drafts[active] = code.value;
+    syncChoices();
+  }
   refresh();
   if (ready && (task || !recording?.empty || recording.failed)) clearRecording();
-  practice.update('edit');
-  study.save(active);
+  guide('edit');
+  if (inChallenge) study.saveChallenge(active);
+  else study.save(active);
+};
+el('challengeToggle').onclick = () => choose(active, false, true);
+el('backPractice').onclick = () => choose(active, false, false);
+el('judge').onclick = () => {
+  expandCode(false);
+  run(false, false, true);
+};
+el('nextChallenge').onclick = () => {
+  const next = attempts.findIndex((a, i) => i > active && !a.passed);
+  choose(next < 0 ? attempts.findIndex((a) => !a.passed) : next);
 };
 el('run').onclick = () => run();
 function expandCode(expanded) {
@@ -345,6 +493,7 @@ function focusStage(focus) {
 el('focusStage').onclick = () => focusStage(!document.body.classList.contains('focused'));
 document.addEventListener('keydown', (event) => {
   if (event.isComposing || document.querySelector('dialog[open]') || !el('tabs').hidden) return;
+  if (steps.key(event)) return;
   if (event.key === 'Escape') {
     if (!el('axisOptions').hidden) {
       el('axisOptions').hidden = true;
@@ -366,24 +515,27 @@ document.addEventListener('keydown', (event) => {
 el('expand').onclick = () => expandCode(el('expand').getAttribute('aria-pressed') !== 'true');
 
 el('scene').onchange = el('visionScene').onchange = (event) => {
-  selectedScenes[active] = event.target.value;
-  study.save(active);
+  selectScene(event.target.value);
   clearRecording();
-  practice.update('idle');
+  guide('idle');
+  if (inChallenge) verdict('点「运行代码」试试这个场景');
   // Only the bundled example may run automatically after a scene change.
-  if (code.value === lessons[active].code) run(true);
+  if (!inChallenge && code.value === lessons[active].code) run(true);
 };
 el('play').onclick = () => setPlaying(!playing);
 el('reset').onclick = () => {
-  cancel();
+  if (recording.partial) clearRecording();
+  else cancel();
   cursor = 0;
   recording.failed = false;
   setPlaying(false);
-  practice.update('idle');
+  guide('idle');
+  if (inChallenge) verdict('改好代码后，点「验收」');
 };
 el('restore').onclick = () => {
-  if (code.value === lessons[active].code) choose(active, true);
-  else confirmEdit('恢复示例并覆盖当前代码？', '恢复', () => choose(active, true));
+  if (code.value === starter()) choose(active, true);
+  else confirmEdit(inChallenge ? '重置本题的代码和挑战进度？' : '恢复示例并覆盖当前代码？',
+    '恢复', () => choose(active, true));
 };
 el('save').onclick = () => download('g1-lab.py', code.value);
 el('sensorCsv').onclick = () => {
@@ -396,7 +548,7 @@ el('sensorCsv').onclick = () => {
       [(i / sampleHz).toFixed(2), metres, reads, q[waist].toFixed(3), q[elbow].toFixed(3)].join(','),
     );
   }
-  download('g1-range-' + selectedScenes[active] + '.csv', rows.join('\n') + '\n');
+  download('g1-range-' + scene() + '.csv', rows.join('\n') + '\n');
 };
 el('csv').onclick = () => {
   const rows = [['time_s', ...limits.map((_, i) => 'q' + i + '_rad')].join(',')];
@@ -417,15 +569,15 @@ el('file').onchange = async (e) => {
     report('文件过大', '请选择 64 KB 以内的脚本。', true);
     return;
   }
-  const index = active;
+  const index = active, mode = inChallenge;
   const text = await file.text();
-  if (index !== active) return;
+  if (index !== active || mode !== inChallenge) return;
   function replace() {
     code.value = text;
     code.dispatchEvent(new Event('input'));
     code.focus();
   }
-  if (code.value === lessons[active].code) replace();
+  if (code.value === starter()) replace();
   else confirmEdit('打开脚本并覆盖当前代码？', '打开', replace);
 };
 selector.onchange = () => {
@@ -456,12 +608,14 @@ document.addEventListener('pointerdown', (event) => {
   if (!el('axisOptions').contains(event.target)) el('axisOptions').hidden = true;
 });
 timeline.oninput = () => {
+  steps.close();
   cursor = Number(timeline.value);
   setPlaying(false);
 };
 const chart = el('chart');
 function seekChart(event) {
   if (timeline.disabled) return;
+  steps.close();
   cursor = Math.round(chartPosition(event) * Number(timeline.max));
   setPlaying(false);
 }
@@ -491,7 +645,7 @@ function info(section) {
       ? '无法保存到本机，请下载脚本备份。'
       : storage === 'damaged'
         ? '部分记录无法读取，其他课程仍可使用。'
-        : '已完成 ' + count + ' / ' + lessons.length + ' 课';
+        : '跟练 ' + count + ' / ' + lessons.length + ' · 挑战 ' + attempts.filter((a) => a.passed).length + ' / ' + lessons.length;
   }
   el('info').showModal();
   document.querySelector('.details').scrollTop = 0;
@@ -499,7 +653,7 @@ function info(section) {
 el('help').onclick = () => info('helpBody');
 el('storageNotice').onclick = () => info('helpBody');
 el('clearStudy').onclick = () => {
-  confirmEdit('清除本浏览器中十节课的草稿和跟练进度？', '清除并重新开始', () => {
+  confirmEdit('清除本浏览器中十节课的草稿、跟练和挑战进度？', '清除并重新开始', () => {
     if (study.clear()) location.reload();
     else el('studySummary').textContent = '未能清除全部记录，请检查浏览器存储设置。';
   });

@@ -37,8 +37,8 @@ function csv(events, scene) {
   download('g1-' + scene + '.csv', '\uFEFF' + lines.join('\n') + '\n');
 }
 
-function paint(pixels) {
-  const rgba = display.data;
+export function paint(pixels, context = imageCtx, image = display) {
+  const rgba = image.data;
   for (let i = 0; i < pixels.length; i++) {
     const p = pixels[i];
     rgba[4 * i] = p >>> 16;
@@ -46,7 +46,7 @@ function paint(pixels) {
     rgba[4 * i + 2] = p & 255;
     rgba[4 * i + 3] = 255;
   }
-  imageCtx.putImageData(display, 0, 0);
+  context.putImageData(image, 0, 0);
 }
 
 export function createVisionView(seek) {
@@ -126,7 +126,9 @@ export function createVisionView(seek) {
     filterEvents();
   };
 
-  function reset(data, activity, sceneId) {
+  let eventLimit;
+  function reset(data, activity, sceneId, limit) {
+    eventLimit = limit;
     lesson = activity;
     scene = sceneId;
     record = data;
@@ -141,8 +143,9 @@ export function createVisionView(seek) {
     el('phaseLabel').textContent = lesson.patrol || lesson.task ? '任务状态' : '实际腰角';
     const list = el('eventList');
     list.replaceChildren();
-    const detected = new Set((record.events ?? []).map((e) => e.source));
-    events = (data.events ?? []).filter((e) => e.kind !== 'capture' || !detected.has(e.frame));
+    const available = (data.events ?? []).slice(0, limit);
+    const detected = new Set(available.map((e) => e.source));
+    events = available.filter((e) => e.kind !== 'capture' || !detected.has(e.frame));
     for (const e of events) {
       const b = document.createElement('button');
       let caption =
@@ -170,8 +173,9 @@ export function createVisionView(seek) {
     }
   }
 
-  function draw(data, at, activity, sceneId, playing) {
-    if (record !== data || scene !== sceneId || lesson !== activity) reset(data, activity, sceneId);
+  function draw(data, at, activity, sceneId, playing, step) {
+    if (record !== data || scene !== sceneId || lesson !== activity || eventLimit !== step?.events)
+      reset(data, activity, sceneId, step?.events);
     if (data.empty) return;
     const frame = data.frames[at],
       current = frame.vision;
@@ -210,8 +214,8 @@ export function createVisionView(seek) {
       : '';
     el('phase').textContent =
       lesson.patrol || lesson.task
-        ? (lesson.patrol && current.station !== '起点' ? current.station + ' · ' : '') +
-          stateNames[current.state]
+        ? (lesson.patrol && (step?.station ?? current.station) !== '起点' ? (step?.station ?? current.station) + ' · ' : '') +
+          stateNames[step?.state ?? current.state]
         : frame.q[12].toFixed(1) + '°';
     if (!lesson.patrol) return;
     el('position').style.left = percent(current.x);

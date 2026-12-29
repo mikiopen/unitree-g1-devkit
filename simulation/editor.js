@@ -7,13 +7,36 @@ const details = document.querySelector('#errorDetails');
 const trace = document.querySelector('#traceback');
 let errorIndex = -1;
 let practiceStart = -1;
+const running = document.querySelector('#executingLine');
+let activeStep;
 
 function positionMark() {
-  if (errorIndex < 0) return;
+  if (errorIndex < 0 && !activeStep) return;
   const lineHeight = parseFloat(getComputedStyle(code).lineHeight);
+  if (activeStep) {
+    running.style.transform = 'translateY(' + ((activeStep.line - 1) * lineHeight - code.scrollTop) + 'px)';
+    running.style.height = (activeStep.last - activeStep.line + 1) * lineHeight + 'px';
+  }
+  if (errorIndex < 0) return;
   lineMark.style.transform = 'translateY(' + (errorIndex * lineHeight - code.scrollTop) + 'px)';
 }
 new ResizeObserver(positionMark).observe(code);
+
+export function highlightStep(step) {
+  if (activeStep === step) return;
+  activeStep = step;
+  running.hidden = !step;
+  if (!step) return;
+  running.dataset.line = step.line;
+  const style = getComputedStyle(code);
+  const height = parseFloat(style.lineHeight);
+  const top = (step.line - 1) * height + parseFloat(style.paddingTop);
+  if (top < code.scrollTop ||
+      top + height * (step.last - step.line + 1) > code.scrollTop + code.clientHeight) {
+    code.scrollTop = Math.max(0, top - code.clientHeight / 3);
+  }
+  scroll();
+}
 
 function revealLine(select) {
   if (errorIndex < 0) return;

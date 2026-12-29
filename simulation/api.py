@@ -146,3 +146,19 @@ class Task:
     def finish(self):
         _check_transition(_g1.finish())
         return self.state
+
+
+def _lab_mark(site):
+    _g1.mark(site)
+
+
+def _lab_value(name, value):
+    if type(value) in (bool, float, int, str) or value is None:
+        _g1.value(name + " = " + str(value)[:40])
+
+
+def _lab_loop(site, name, items):
+    for item in items:
+        _lab_mark(site)
+        _lab_value(name, item)
+        yield item

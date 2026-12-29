@@ -1,6 +1,9 @@
+import { challenges } from './challenges.js';
+
 // Separate keys keep editing one lesson cheap and leave other lessons untouched.
 const prefix = 'g1-lab:v1:';
 const lessonKey = (lesson) => prefix + 'lesson:' + lesson.id;
+const challengeKey = (lesson) => prefix + 'challenge:' + lesson.id;
 const currentKey = prefix + 'current';
 const guidedKey = prefix + 'guided';
 
@@ -31,8 +34,8 @@ export function openStudy(lessons, notify) {
       return null;
     }
   }
-  function load(lesson) {
-    const raw = read(lessonKey(lesson));
+  function load(key) {
+    const raw = read(key);
     if (raw === null) return {};
     try {
       const saved = JSON.parse(raw);
@@ -43,13 +46,23 @@ export function openStudy(lessons, notify) {
     damaged = true;
     return {};
   }
-  const records = lessons.map(load);
+  const records = lessons.map((lesson) => load(lessonKey(lesson)));
   const drafts = records.map((r, i) => typeof r.code === 'string' ? r.code : lessons[i].code);
   const scenes = lessons.map(({ scenes }, i) =>
     scenes?.includes(records[i].scene) ? records[i].scene : scenes?.[0] ?? 'empty');
   const progress = records.map((r) => readProgress(r.progress));
   const current = read(currentKey);
-  const initial = Math.max(0, lessons.findIndex((lesson) => lesson.id === current));
+  const inChallenge = lessons.some((lesson) => 'challenge:' + lesson.id === current);
+  const initial = Math.max(0, lessons.findIndex((lesson) =>
+    (inChallenge ? 'challenge:' : '') + lesson.id === current));
+  const attempts = lessons.map((lesson) => {
+    const saved = load(challengeKey(lesson));
+    return {
+      code: typeof saved.code === 'string' ? saved.code : challenges[lesson.id].starter,
+      scene: lesson.scenes?.includes(saved.scene) ? saved.scene : lesson.scenes?.[0] ?? 'empty',
+      passed: saved.passed === true,
+    };
+  });
   const guided = read(guidedKey) !== 'off';
   if (unavailable) notify('unavailable');
   else if (damaged) notify('damaged');
@@ -76,10 +89,16 @@ export function openStudy(lessons, notify) {
     }
   }
   return {
-    drafts, scenes, progress, initial, guided,
-    select(index) {
-      pending.set(currentKey, lessons[index].id);
+    drafts, scenes, progress, initial, guided, inChallenge, attempts,
+    select(index, challenge = false) {
+      pending.set(currentKey, (challenge ? 'challenge:' : '') + lessons[index].id);
       flush();
+    },
+    saveChallenge(index) {
+      const lesson = lessons[index];
+      pending.set(challengeKey(lesson), JSON.stringify(attempts[index]));
+      pending.set(currentKey, 'challenge:' + lesson.id);
+      flush(true);
     },
     setGuided(enabled) {
       pending.set(guidedKey, enabled ? null : 'off');
@@ -97,7 +116,8 @@ export function openStudy(lessons, notify) {
       flush(true);
     },
     clear() {
-      for (const key of [currentKey, guidedKey, ...lessons.map(lessonKey)]) pending.set(key, null);
+      for (const key of [currentKey, guidedKey, ...lessons.map(lessonKey), ...lessons.map(challengeKey)])
+        pending.set(key, null);
       flush();
       return pending.size === 0;
     },

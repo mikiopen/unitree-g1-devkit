@@ -97,6 +97,8 @@ const payload = {
       read(base + '/LICENSE'),
     'MicroPython WebAssembly 1.29.0-6\n' + read('.cache/micropython-1.29.0-LICENSE'),
     'Three.js r180\n' + read('node_modules/three/LICENSE'),
+    ...['python', 'lr', 'common', 'highlight'].map((name) =>
+      '@lezer/' + name + '\n' + read('node_modules/@lezer/' + name + '/LICENSE')),
     'MuJoCo 4.2.0 · Google DeepMind / G1 Lab\n' + read('../LICENSE'),
   ].join('\n\n'),
 };

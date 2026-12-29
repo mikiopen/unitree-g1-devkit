@@ -35,11 +35,11 @@ export function createPractice(lessons, study, navigate, finishPlayback) {
   let index = 0;
   let state = 'idle';
 
-  function mark(i) {
+  function mark(i, challenge = false) {
     const item = el('tabs').children[i];
-    const passed = !!progress[i].passed;
+    const passed = challenge ? study.attempts[i].passed : !!progress[i].passed;
     item.classList.toggle('passed', passed);
-    item.setAttribute('aria-label', lessons[i].name + (passed ? '，已完成跟练' : ''));
+    item.setAttribute('aria-label', lessons[i].name + (passed ? '，已完成' + (challenge ? '挑战' : '跟练') : ''));
   }
   progress.forEach((_, i) => mark(i));
   function instruction(step, text, label, handler) {
@@ -116,8 +116,16 @@ export function createPractice(lessons, study, navigate, finishPlayback) {
     paint();
   };
   return {
-    choose(i, restore) {
+    marks(challenge) {
+      lessons.forEach((_, i) => mark(i, challenge));
+    },
+    choose(i, restore, challenge) {
       index = i;
+      if (challenge) {
+        practiceTarget(null);
+        panel.hidden = true;
+        return;
+      }
       if (restore) {
         progress[index] = {};
         mark(index);

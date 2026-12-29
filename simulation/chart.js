@@ -28,14 +28,23 @@ export function plot(frames, joint, cursor) {
   if (!cache || cache.frames !== frames || cache.joint !== joint ||
       cache.w !== w || cache.h !== h || cache.dpr !== dpr) {
     probe.hidden = true;
-    cache = { frames, joint, w, h, dpr, ...drawCurve(frames, joint, w, h, dpr) };
+    cache = { frames, joint, w, h, dpr, ...drawCurve(canvas, frames, joint, w, h, dpr) };
   }
   cursorLine.hidden = frames.length <= 1;
   cursorLine.style.left = timeOffset(cursor, frames);
   cursorLine.style.setProperty('--mark', cache.y(frames[cursor].q[joint]) - 6 + 'px');
 }
 
-function drawCurve(frames, joint, w, h, dpr) {
+export function plotComparison(surface, before, after, joint) {
+  const frames = Array.from({ length: Math.max(before.length, after.length) }, (_, i) => ({
+    target: (before[i] ?? before.at(-1)).q,
+    q: (after[i] ?? after.at(-1)).q,
+  }));
+  drawCurve(surface, frames, joint, surface.clientWidth, surface.clientHeight, Math.min(devicePixelRatio, 2));
+  return (index) => timeOffset(index, frames);
+}
+
+function drawCurve(canvas, frames, joint, w, h, dpr) {
   canvas.width = w * dpr;
   canvas.height = h * dpr;
   const ctx = canvas.getContext('2d');

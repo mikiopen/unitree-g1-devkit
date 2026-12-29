@@ -816,6 +816,130 @@ td:nth-child(2),
   .filebar h2 { display: none; }
   #practiceToggle { margin-left: 0; }
 }
+/* Keep the editor height stable when the guide gives way to a challenge or replay. */
+#debugToggle, #challengeToggle, #compare, #backPractice, #nextChallenge {
+  font: 500 13px/1.4 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  padding-inline: 6px;
+  gap: 4px;
+  min-height: 32px;
+}
+#debugToggle svg, #challengeToggle svg { width: 16px; height: 16px; }
+#debugToggle[aria-pressed=true], #compare:enabled { color: var(--blue); background: #edf4ff; }
+#challengeToggle, #backPractice, #nextChallenge { color: #057867; }
+#challengeToggle { margin-left: auto; }
+#backPractice { margin-right: auto; }
+.quick #hint { margin-left: 0; }
+.quick { gap: 9px; }
+.inChallenge #params, .stepping #practice, .stepping #challengePanel { display: none; }
+#challengePanel, #debugBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  min-height: 44px;
+  padding: 4px var(--pad);
+  background: #e8f7f4;
+  color: #105d53;
+}
+#debugBar { background: #edf4ff; color: #254475; }
+#debugBar button, #judge {
+  font-size: 13px;
+  min-height: 31px;
+  padding-inline: 8px;
+  border: 1px solid #d5e2fc;
+  color: var(--blue);
+  background: white;
+}
+#debugBar #exitSteps { background: none; border: 0; font-size: 21px; color: var(--muted); }
+#debugBar button:enabled:hover { border-color: var(--blue); }
+#judge { margin-left: auto; border-color: #afdacf; color: #007565; padding-inline: 14px; }
+#judge:enabled:hover { border-color: #008776; }
+#verdict { flex: 1; font-size: 13px; color: var(--muted); }
+#verdict[data-state=passed] { color: #007565; }
+#verdict[data-state=failed] { color: #a14112; }
+#stepReadout {
+  flex: 1;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#executingLine {
+  position: absolute;
+  inset: var(--inset) 0 auto;
+  background: #e1edff;
+  border-left: 3px solid var(--blue);
+}
+#comparison { max-width: min(94vw, 710px); max-height: 94dvh; }
+#comparison .strip { padding: 10px 18px; }
+#comparison select { margin-left: auto; min-height: 34px; font-size: 14px; }
+#closeCompare { font-size: 24px; }
+.compareBody { padding: 16px 22px; }
+#pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+#pair h3 { margin: 0 0 9px; font-size: 14px; color: var(--blue); }
+#pair section + section h3 { color: #007565; }
+#pair h3:before { content: ''; display: inline-block; width: 20px; margin: 0 7px 4px 0; border-top: 2px dashed; }
+#pair section + section h3:before { border-top-style: solid; }
+#pair h3 span { float: right; color: var(--muted); font-size: 13px; font-weight: 400; }
+#pair canvas { position: static; height: auto; aspect-ratio: 5 / 3; background: var(--stage); border-radius: 9px; }
+#pair b { display: block; margin: 7px 0 4px; font-size: 16px; font-variant-numeric: tabular-nums; }
+#pair pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.5 var(--mono);
+  color: var(--muted);
+  height: 3em;
+  overflow: auto;
+}
+.comparePlot { position: relative; height: clamp(90px, 17dvh, 150px); margin-top: 12px; }
+#compareCursor { position: absolute; top: 7px; bottom: 21px; border-left: 1px solid #7588a4; }
+.compareControls { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
+#compareTime { flex: 1; min-width: 0; accent-color: var(--blue); cursor: pointer; }
+#compareAt { font: 14px var(--mono); }
+#comparePlay { background: #edf4ff; color: var(--blue); }
+@media (min-width: 941px) and (max-width: 1230px), (max-width: 480px) {
+  .quick { gap: 4px; }
+  #params svg, #challengeToggle svg { display: none; }
+  #choices button { min-width: 41px; padding-inline: 5px; }
+  #choices { margin-left: 0; }
+  #params { gap: 4px; }
+  #challengePanel, #debugBar { gap: 5px; font-size: 13px; }
+  #debugBar button { padding-inline: 6px; }
+}
+@media (min-width: 941px) and (max-width: 1010px) {
+  .feedback .strip { gap: 5px; }
+  .legend b { font-size: 13px; min-width: 40px; }
+  .legend:before { width: 9px; }
+}
+@media (max-width: 680px) {
+  .feedback .strip { display: grid; grid-template-columns: auto 1fr auto auto; row-gap: 1px; }
+  .feedback h2 { width: auto; }
+  .feedback .goal { grid-column: 1 / 2; }
+  .feedback .actual { grid-column: 2 / -1; margin-left: 10px; }
+  #compare { padding-inline: 4px; }
+  .feedback .strip { column-gap: 8px; }
+  .goal { margin-left: 0; }
+  #backPractice { font-size: 12px; }
+  #debugToggle { font-size: 12px; padding-inline: 4px; }
+  #debugBar #exitSteps { padding-inline: 4px; }
+  #stepReadout { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+  #comparison .strip { padding-inline: 12px; }
+  .compareBody { padding: 12px; }
+  #pair { gap: 9px; }
+  #pair h3 span { display: block; float: none; font-size: 12px; }
+  #pair pre { font-size: 12px; }
+  #pair b { font-size: 14px; }
+}
+@media (max-width: 440px) {
+  #duration, #hint svg, #debugToggle svg { display: none; }
+  #backPractice { padding-inline: 3px; }
+  #verdict { font-size: 12px; }
+}
+@media (max-width: 355px) {
+  #paramLabel { display: none; }
+}
 @media (forced-colors: active) {
   #code { color: CanvasText; }
   #highlight { display: none; }

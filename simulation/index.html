@@ -115,6 +115,7 @@
     <div class="playbar">
       <button id="play" aria-label="播放" title="播放" disabled><svg><use href="#playIcon"/></svg></button>
       <button id="reset" disabled title="复位" aria-label="复位"><svg><use href="#resetIcon"/></svg></button>
+      <button id="debugToggle" disabled aria-pressed="false" aria-controls="debugBar" title="单步调试 (F10)"><svg viewBox="0 0 24 24"><path d="M5 5v14l11-7zM19 5v14"/></svg>单步</button>
       <span id="time">0.00 s</span>
       <input type="range" id="timeline" min="0" step="1" max="0" value="0" aria-label="仿真时间" disabled>
       <span id="duration">0.00 s</span>
@@ -127,6 +128,7 @@
         <h2><svg><use href="#chartIcon"/></svg>关节反馈</h2>
         <select id="joint" aria-label="观察关节"></select>
         <button id="csv" disabled title="导出关节 CSV" aria-label="导出关节 CSV"><svg><use href="#saveIcon"/></svg></button>
+        <button id="compare" disabled title="修改代码再运行一次，即可对比">对比</button>
         <div class="legend goal">目标 <b id="target">—</b></div>
         <div class="legend actual">实际 <b id="actual">—</b></div>
       </div>
@@ -142,6 +144,7 @@
       <div class="filebar">
         <h2><svg><use href="#codeIcon"/></svg>Python</h2>
         <button id="practiceToggle" aria-pressed="true" aria-controls="practice" title="开关分步跟练">跟练</button>
+        <button id="backPractice" hidden>‹ 返回跟练</button>
         <button id="restore" title="恢复示例" aria-label="恢复示例"><svg><use href="#resetIcon"/></svg></button>
         <button id="open" aria-label="打开脚本" title="打开脚本"><svg><use href="#openIcon"/></svg></button>
         <input type="file" id="file" accept=".py,.txt" hidden>
@@ -155,7 +158,17 @@
         </div>
         <button id="stepAction" hidden></button>
       </div>
+      <div id="challengePanel" hidden>
+        <span id="goal"></span><button id="judge" title="按挑战目标自动检查结果">验收</button>
+      </div>
+      <div id="debugBar" hidden>
+        <button id="backStep" title="上一步 (Shift + F10)">上一步</button>
+        <span id="stepReadout" role="status"></span>
+        <button id="forwardStep" title="下一步 (F10)">下一步</button>
+        <button id="exitSteps" title="退出单步调试 (Esc)" aria-label="退出单步调试">×</button>
+      </div>
       <div class="source">
+        <div id="executingLine" aria-hidden="true" hidden></div>
         <div id="errorLine" aria-hidden="true" hidden></div>
         <pre id="lines" aria-hidden="true"></pre>
         <pre id="highlight" aria-hidden="true"></pre>
@@ -166,6 +179,9 @@
       <div id="params" role="group" aria-labelledby="paramLabel">
         <svg><use href="#slidersIcon"/></svg><span id="paramLabel"></span><div id="choices"></div>
       </div>
+      <button id="challengeToggle" title="打开独立挑战，保留跟练代码" disabled><svg viewBox="0 0 24 24"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg><span>挑战</span></button>
+      <span id="verdict" role="status" hidden></span>
+      <button id="nextChallenge" hidden>下一题 →</button>
       <button id="hint" title="本课提示"><svg><use href="#ideaIcon"/></svg>提示</button>
     </div>
     <section class="output">
@@ -180,6 +196,25 @@
     </section>
   </section>
 </main>
+<dialog id="comparison" aria-labelledby="comparisonTitle">
+  <div class="strip">
+    <h2 id="comparisonTitle">运行对比</h2>
+    <select id="compareJoint" aria-label="对比关节"></select>
+    <button id="closeCompare" aria-label="关闭对比">×</button>
+  </div>
+  <div class="compareBody">
+    <div id="pair">
+      <section><h3>上一次 <span></span></h3><canvas aria-label="上一次的画面"></canvas><b></b><pre></pre></section>
+      <section><h3>这一次 <span></span></h3><canvas aria-label="这一次的画面"></canvas><b></b><pre></pre></section>
+    </div>
+    <div class="comparePlot"><canvas id="compareChart" aria-label="两次运行的实际关节角度"></canvas><div id="compareCursor"></div></div>
+    <div class="compareControls">
+      <button id="comparePlay">播放</button>
+      <input type="range" min="0" step="1" id="compareTime" aria-label="对比时间">
+      <span id="compareAt"></span>
+    </div>
+  </div>
+</dialog>
 <dialog id="confirmEdit" aria-labelledby="question">
   <div class="confirmBody">
     <h2 id="question"></h2>
@@ -195,6 +230,10 @@
       <h3>第一次使用</h3>
       <p>先点「运行代码」看示例。点跟练条里的行号，直接输入新数值，或选下方的参数。再运行一次，对照结果。第 4、10 课可以点「去掉 #」启用一行代码。</p>
       <p>点课名选课，绿勾表示已完成。点「跟练」可收起引导。复位只重置仿真，恢复示例会替换本课代码并重置本课跟练。</p>
+      <h3>自己试一试</h3>
+      <p>播放时，蓝色行跟着动作走。改完代码点「单步」逐条运行，按 F10 前进、Shift + F10 回看。点播放继续执行，Esc 退出。已运行完的代码可回看前 4096 步。</p>
+      <p>改代码或换场景后再运行，点「对比」看两次动作、读数和输出。切课、切换挑战或刷新会清空对比。</p>
+      <p>「挑战」有单独的草稿。先点「运行代码」试一试，再点「验收」检查结果。卡住时点「提示」。</p>
       <h3>本机学习记录</h3>
       <p>课程进度和代码保存在当前浏览器。重新打开同一文件或本机地址，继续上次的课。修改过的代码需手动运行。</p>
       <div class="studyControls">

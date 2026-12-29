@@ -58,6 +58,205 @@ async function end(page) {
   await status(page, '运行完成');
 }
 
+test('Line tracking, live steps and reverse inspection preserve student code and timing', async (t) => {
+  const page = await pageFor(t, true);
+  const line = () => page.getAttribute('#executingLine', 'data-line');
+  const step = async (expected, key = 'F10') => {
+    await page.keyboard.press(key);
+    await page.waitForFunction(() => !document.querySelector('#debugToggle').disabled);
+    assert.equal(await line(), String(expected));
+  };
+  await page.click('#play');
+  await status(page, '播放中');
+  assert.equal(await line(), '2');
+  await page.locator('#timeline').evaluate((s) => {
+    s.value = '75';
+    s.dispatchEvent(new Event('input'));
+  });
+  assert.equal(await line(), '5');
+  const code = 'for i in range(2):\n    move(0.3,\n         right_shoulder_roll=-50)\n    print(i)\nprint(7)';
+  await page.fill('#code', code);
+  assert.ok(await page.isHidden('#executingLine'));
+  await step(1);
+  await status(page, '单步调试');
+  assert.match(await page.innerText('#stepReadout'), /i = 0/);
+  await step(2);
+  const mark = await page.locator('#executingLine').boundingBox();
+  assert.ok(mark.height > 38);
+  assert.equal(await page.innerText('#time'), '0.30 s');
+  assert.equal(await page.innerText('#log'), '');
+  await step(4);
+  assert.match(await page.innerText('#log'), /0\.30 s\] 0/);
+  await step(2, 'Shift+F10');
+  assert.equal(await page.innerText('#log'), '');
+  await step(4);
+  await step(1);
+  assert.match(await page.innerText('#stepReadout'), /i = 1/);
+  await page.click('#play');
+  await status(page, '运行完成');
+  assert.equal(await page.inputValue('#code'), code);
+  assert.equal(await page.innerText('#time'), '0.60 s');
+  assert.match(await page.innerText('#log'), /0\.60 s\] 1\n.* 7$/);
+  await page.click('#debugToggle');
+  await status(page, '单步回放');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('#debugBar'));
+  await page.fill('#code', 'hold(1)\nprint(123)');
+  await step(1);
+  await page.click('#play');
+  await status(page, '运行完成');
+  assert.match(await page.innerText('#log'), /123$/);
+  await page.fill('#code', 'print(1)\nhold(0)');
+  await step(1);
+  assert.equal(await page.innerText('#status'), '单步调试');
+  assert.match(await page.innerText('#log'), /1$/);
+  await page.click('#forwardStep');
+  await status(page, '运行出错');
+  assert.equal(await page.innerText('#locateError'), '第 2 行');
+});
+
+test('Live debugging isolates events on one frame and stops cleanly on reset or edit', async (t) => {
+  const page = await pageFor(t, true, { viewport: { width: 360, height: 780 } });
+  await selectLesson(page, 9);
+  await status(page, '示例预览');
+  const source = 'task = Task()\ntask.enter("inspect")\np = camera()\nlamp = p.detect()\ntask.enter("retry")\nhold(1)';
+  await page.fill('#code', source);
+  await page.click('#debugToggle');
+  await status(page, '单步调试');
+  const next = async (n) => {
+    await page.click('#forwardStep');
+    await page.waitForFunction((n) => document.querySelector('#stepReadout').textContent.includes('第 ' + n + ' 行'), n);
+  };
+  assert.equal(await page.innerText('#phase'), '就绪');
+  await next(2);
+  assert.equal(await page.innerText('#phase'), '检查');
+  await next(3);
+  assert.match(await page.innerText('#eventList'), /拍照/);
+  assert.equal(await page.innerText('#found'), '未取样');
+  await next(4);
+  assert.equal(await page.innerText('#found'), '未识别');
+  await next(5);
+  assert.equal(await page.innerText('#phase'), '等待重试');
+  await page.click('#backStep');
+  await page.click('#backStep');
+  assert.equal(await page.innerText('#found'), '未取样');
+  assert.equal(await page.innerText('#phase'), '检查');
+  assert.doesNotMatch(await page.innerText('#eventList'), /重试|未识别/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click('#reset');
+  await status(page, '待运行');
+  assert.ok(await page.isHidden('#debugBar'));
+  await page.click('#debugToggle');
+  await status(page, '单步调试');
+  await page.fill('#code', 'print(42)');
+  await status(page, '待运行');
+  await page.click('#run');
+  await status(page, '运行完成');
+  assert.match(await page.innerText('#log'), /42$/);
+});
+
+test('Compare distinct runs on one clock, including short runs and vision scenes', async (t) => {
+  const page = await pageFor(t, true);
+  assert.ok(await page.isDisabled('#compare'));
+  await execute(page, 'move(0.5, right_shoulder_roll=-90)\nhold(0.2)\nprint(91)');
+  await end(page);
+  await page.click('#compare');
+  assert.deepEqual(await page.locator('#pair b').allTextContents(), ['-59.4°', '-89.3°']);
+  assert.match(await page.innerText('#pair'), /91/);
+  assert.equal(await page.innerText('#compareAt'), '2.00 s');
+  await page.locator('#compareTime').press('Home');
+  assert.deepEqual(await page.locator('#pair b').allTextContents(), ['-11.5°', '-11.5°']);
+  assert.doesNotMatch(await page.innerText('#pair'), /91/);
+  await page.selectOption('#compareJoint', '12');
+  await page.click('#comparePlay');
+  await page.waitForFunction(() => Number(document.querySelector('#compareTime').value) > 2);
+  await page.click('#closeCompare');
+  await execute(page, 'hold(0)');
+  await status(page, '运行出错');
+  assert.ok(await page.isEnabled('#compare'));
+  await selectLesson(page, 7);
+  await status(page, '示例预览');
+  assert.ok(await page.isDisabled('#compare'));
+  await page.selectOption('#visionScene', 'lamp-red');
+  await status(page, '示例预览');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.click('#compare');
+  await page.locator('#compareTime').press('Home');
+  const colors = await page.locator('#pair canvas').evaluateAll((items) =>
+    items.map((c) => [...c.getContext('2d').getImageData(80, 48, 1, 1).data]));
+  assert.ok(colors[0][1] > colors[0][0] && colors[1][0] > colors[1][1]);
+  assert.ok(await page.evaluate(() => document.querySelector('#comparison').scrollWidth <= innerWidth));
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('#comparison'));
+});
+
+async function grade(page, expected) {
+  await page.click('#judge');
+  await page.waitForFunction(() => !!document.getElementById('verdict').dataset.state);
+  const message = await page.textContent('#verdict') + ' ' + await page.textContent('#log');
+  assert.equal(await page.getAttribute('#verdict', 'data-state'), expected, message);
+  assert.equal(await page.innerText('#status'), '运行完成', message);
+}
+
+test('Ten independent challenges reject incomplete starters and accept working solutions', async (t) => {
+  const page = await pageFor(t, true);
+  const solutions = [
+    'move(1,left_shoulder_roll=60,right_shoulder_roll=-60)\nhold(0.3)',
+    lessons[1].code.replace('range(2)', 'range(3)'),
+    lessons[2].code, lessons[3].code.replace('#move', 'move'),
+    lessons[4].code, lessons[5].code,
+    'move(1, waist_yaw=18)\nhold(0.2)\ncamera()\nhome()\nhold(0.2)\ncamera()',
+    'lamp = camera().detect(50,35)\nprint(lamp)',
+    't = Task()\nt.check(retries=2)\nt.finish()',
+    lessons[9].code,
+  ];
+  await page.click('#challengeToggle');
+  for (const [i, solution] of solutions.entries()) {
+    await grade(page, 'failed');
+    await page.fill('#code', solution);
+    await grade(page, 'passed');
+    assert.equal(await page.locator('#tabs .passed').count(), i + 1);
+    if (i < 9) await page.click('#nextChallenge');
+  }
+  assert.ok(await page.isHidden('#nextChallenge'));
+  await page.click('#backPractice');
+  assert.equal(await page.locator('#tabs .passed').count(), 0);
+});
+
+test('Challenge drafts, scene, completion and guide edits stay independent across reloads', async (t) => {
+  const page = await pageFor(t, true, { viewport: { width: 360, height: 780 } });
+  await selectLesson(page, 8);
+  await status(page, '示例预览');
+  await page.selectOption('#visionScene', 'lamp-green');
+  await status(page, '示例预览');
+  await page.fill('#code', 'print("guide")');
+  await page.click('#challengeToggle');
+  await page.fill('#code', 'print("green red dark red")');
+  await grade(page, 'failed');
+  const solution = 'print(camera().detect(45, 32))';
+  await page.selectOption('#visionScene', 'lamp-dim');
+  await page.fill('#code', solution);
+  await grade(page, 'passed');
+  await page.reload();
+  await status(page, '待运行');
+  assert.equal(await page.inputValue('#code'), solution);
+  assert.equal(await page.innerText('#log'), '');
+  assert.ok(await page.isVisible('#challengePanel'));
+  assert.match(await page.innerText('#verdict'), /已通过/);
+  assert.equal(await page.inputValue('#visionScene'), 'lamp-dim');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click('#backPractice');
+  assert.equal(await page.inputValue('#code'), 'print("guide")');
+  assert.equal(await page.inputValue('#visionScene'), 'lamp-green');
+  await page.click('#challengeToggle');
+  await page.click('#restore');
+  await page.click('#approve');
+  assert.notEqual(await page.inputValue('#code'), solution);
+  assert.equal(await page.locator('#tabs .passed').count(), 0);
+  await page.click('#backPractice');
+  assert.equal(await page.inputValue('#code'), 'print("guide")');
+});
+
 test('Ten guided edits, from the first reading to an early patrol return', async (t) => {
   const page = await pageFor(t, true);
   const panel = page.locator('#practice');
