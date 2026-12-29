@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { lessons } from '../lessons.js';
+import { challenges } from '../challenges.js';
 
 const raw = process.env.LAB_UNCOMPRESSED === '1';
 const url = new URL(raw ? '../dist/G1-Lab-Uncompressed.html' : '../dist/G1-Lab.html', import.meta.url)
@@ -251,7 +252,7 @@ test('Challenge drafts, scene, completion and guide edits stay independent acros
   await page.click('#challengeToggle');
   await page.click('#restore');
   await page.click('#approve');
-  assert.notEqual(await page.inputValue('#code'), solution);
+  assert.equal(await page.inputValue('#code'), challenges.detect.starter);
   assert.equal(await page.locator('#tabs .passed').count(), 0);
   await page.click('#backPractice');
   assert.equal(await page.inputValue('#code'), 'print("guide")');

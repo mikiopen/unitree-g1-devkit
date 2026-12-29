@@ -116,9 +116,11 @@ export function confirmEdit(message, action, onAccept) {
   el('approve').textContent = action;
   dialog.returnValue = '';
   el('decline').onclick = () => dialog.close('cancel');
-  el('approve').onclick = () => dialog.close('yes');
-  dialog.onclose = () => {
-    if (dialog.returnValue === 'yes') onAccept();
+  // The close event is queued. Apply the confirmed edit before a subsequent
+  // click can switch lessons or open another confirmation dialog.
+  el('approve').onclick = () => {
+    dialog.close('yes');
+    onAccept();
   };
   dialog.showModal();
 }
