@@ -22,6 +22,43 @@ function readProgress(saved) {
   return progress;
 }
 
+function lessonValue(lesson, code, scene, progress) {
+  const entry = {};
+  if (code !== lesson.code) entry.code = code;
+  if (scene !== (lesson.scenes?.[0] ?? 'empty')) entry.scene = scene;
+  const summary = readProgress(progress);
+  if (Object.keys(summary).length) entry.progress = summary;
+  return Object.keys(entry).length ? JSON.stringify(entry) : null;
+}
+
+function write(key, value) {
+  if (value === null) localStorage.removeItem(key);
+  else localStorage.setItem(key, value);
+}
+
+// localStorage has no transaction support across keys. Apply smaller writes
+// first and undo the completed writes in reverse order if a quota is reached.
+function replaceRecords(records) {
+  const changed = [];
+  try {
+    const changes = Array.from(records, ([key, value]) => {
+      const old = localStorage.getItem(key);
+      return { key, old, value, delta: (value?.length ?? 0) - (old?.length ?? 0) };
+    });
+    for (const change of changes.sort((a, b) => a.delta - b.delta)) {
+      if (change.old === change.value) continue;
+      write(change.key, change.value);
+      changed.push(change);
+    }
+    return true;
+  } catch {
+    for (const { key, old } of changed.reverse()) {
+      try { write(key, old); } catch { /* The in-memory drafts remain available. */ }
+    }
+    return false;
+  }
+}
+
 export function openStudy(lessons, notify) {
   let unavailable = false;
   let damaged = false;
@@ -73,8 +110,7 @@ export function openStudy(lessons, notify) {
   function flush(showSaved = false) {
     for (const [key, value] of pending) {
       try {
-        if (value === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
+        write(key, value);
         pending.delete(key);
       } catch {
         // A smaller write or a removal may still succeed.
@@ -101,19 +137,43 @@ export function openStudy(lessons, notify) {
       flush(true);
     },
     setGuided(enabled) {
+      this.guided = enabled;
       pending.set(guidedKey, enabled ? null : 'off');
       flush(true);
     },
     save(index) {
       const lesson = lessons[index];
-      const entry = {};
-      if (drafts[index] !== lesson.code) entry.code = drafts[index];
-      if (scenes[index] !== (lesson.scenes?.[0] ?? 'empty')) entry.scene = scenes[index];
-      const summary = readProgress(progress[index]);
-      if (Object.keys(summary).length) entry.progress = summary;
-      pending.set(lessonKey(lesson), Object.keys(entry).length ? JSON.stringify(entry) : null);
+      pending.set(lessonKey(lesson), lessonValue(lesson, drafts[index], scenes[index], progress[index]));
       pending.set(currentKey, lesson.id);
       flush(true);
+    },
+    snapshot() {
+      return lessons.map(({ id }, i) => ({
+        id, code: drafts[i], scene: scenes[i], progress: readProgress(progress[i]),
+        challenge: { ...attempts[i] },
+      }));
+    },
+    restore({ entries, index, challenge, guided }) {
+      const updates = new Map();
+      for (const [i, item] of entries.entries()) {
+        const lesson = lessons[i];
+        updates.set(lessonKey(lesson), lessonValue(lesson, item.code, item.scene, item.progress));
+        updates.set(challengeKey(lesson), JSON.stringify(item.challenge));
+      }
+      updates.set(guidedKey, guided ? null : 'off');
+      updates.set(currentKey, (challenge ? 'challenge:' : '') + lessons[index].id);
+      if (!replaceRecords(updates)) return false;
+      pending.clear();
+      unavailable = damaged = false;
+      this.guided = guided;
+      // Keep the arrays shared by the guide, editor and challenge checker.
+      for (const [i, item] of entries.entries()) {
+        drafts[i] = item.code;
+        scenes[i] = item.scene;
+        progress[i] = readProgress(item.progress);
+        attempts[i] = item.challenge;
+      }
+      return true;
     },
     clear() {
       for (const key of [currentKey, guidedKey, ...lessons.map(lessonKey), ...lessons.map(challengeKey)])

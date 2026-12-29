@@ -4,7 +4,7 @@
 
 | 版本 | 单文件 | 模型渲染 | 适用场景 |
 | --- | --- | --- | --- |
-| 轻量版 | `G1-Lab.html`，约 3.7 MiB | 简化为 55,023 个三角面 | 首次上课、低配置电脑 |
+| 轻量版 | `G1-Lab.html`，约 3.75 MiB | 简化为 55,023 个三角面 | 首次上课、低配置电脑 |
 | 未压缩版 | `G1-Lab-Uncompressed.html`，约 35 MiB | 35 个原始 STL，共 393,270 个三角面 | 放大观察手部、关节和外壳细节 |
 
 两版的课程、关节动力学、相机分辨率和巡检逻辑相同。未压缩版原样嵌入 STL 和 WASM 的二进制内容，使用 Base64 文本编码，不使用 gzip、脚本压缩、网格减面或坐标量化。可在 HTML 中搜索 `lab-worker` 查看仿真线程代码。
@@ -25,7 +25,7 @@ npm test
 
 - `prepare.py` 仅用 Python 标准库。固定模型提交、保留惯量和关节参数、移除浮动基座和碰撞几何。添加胸前单束测距传感器和无碰撞的圆柱目标。下载内容缓存于 `.cache/`。
 - `npm run build` 构建轻量版。再执行 `npm run build:uncompressed` 可在 `dist/` 下单独生成未压缩版，两者互不覆盖。源文件 `index.html` 是打包模板，直接打开无法运行。
-- `npm test` 使用本机 Chrome 打开实际构建文件，通过 Playwright 的离线模式检查十课跟练与挑战、单步执行、运行对比、导出、异常恢复和无 WebGL 场景。使用 Edge 时在 PowerShell 中先设 `$env:BROWSER_CHANNEL = "msedge"`。
+- `npm test` 使用本机 Chrome 打开实际构建文件，通过 Playwright 的离线模式检查十课跟练与挑战、单步执行、运行对比、中文诊断、补全、进度迁移和无 WebGL 场景。使用 Edge 时在 PowerShell 中先设 `$env:BROWSER_CHANNEL = "msedge"`。
 - 只改页面或课程后重新运行 `npm run build` 和 `npm test` 即可。构建目录和第三方缓存不提交。分发时保留页面「使用指南」内的来源和许可，详见[第三方说明](../third-party-notices/README.md)。
 
 要单独测试未压缩版，可在 PowerShell 中运行以下命令。测试会禁用浏览器的 gzip 解压接口，检查页面是否能独立运行。
@@ -52,6 +52,10 @@ try { npm test } finally { Remove-Item Env:LAB_UNCOMPRESSED }
 构建产物不会打包学生的记录。自动预览只运行内置示例。恢复草稿时，仿真线程只初始化模型，等待学生手动运行。重新开始可在「帮助」里清除记录。
 
 跟练与挑战以不同的键保存。同一课的对比只在内存保留两次运行的姿态、角度和输出，按需绘制骨架或相机画面。切换课程或模式后释放记录。
+
+两版均可在「帮助」中导入或导出同一份 JSON 进度文件。导出读取当前十课的草稿、场景、进度和学习位置，即使浏览器禁用了持久存储，也可以导出当前会话的编辑。文件不会包含仿真帧、日志或浏览器中其他应用的存储项。
+
+导入先检查 4 MiB 大小限制、格式标识 `g1-lab-study`、版本、十个课程 ID、场景和字段类型。通过校验并确认替换后才写入本机。写入失败时尝试回滚，保留内存中的原稿。导入的脚本需要手动运行。
 
 ### 单步执行与自动验收
 
@@ -80,6 +84,10 @@ try { npm test } finally { Remove-Item Env:LAB_UNCOMPRESSED }
 | [trace.js](trace.js)、[steps.js](steps.js) | 定位语句并记录分支、循环与动作帧，逐步执行或回看 |
 | [compare.js](compare.js) | 用同一条时间轴并排显示两次运行，重用骨架、相机和曲线绘制逻辑 |
 | [study.js](study.js) | 按稳定的课程 ID 分开读写浏览器本地记录。新课使用独立 ID，调整顺序时保留原 ID |
+| [backup.js](backup.js) | 校验进度文件，按 ID 恢复十课的跟练与挑战，导入前显示覆盖范围 |
+| [python-help.js](python-help.js) | 定义命令、方法和示例，区分字符串、注释和括号内的参数 |
+| [completion.js](completion.js) | 根据光标位置生成候选项，用当前模型的关节名称与角度范围提示参数 |
+| [diagnostics.js](diagnostics.js) | 结合报错和学生代码给出中文修改建议，保留原始调用记录 |
 | [controls.js](controls.js) | 处理选课、脚本覆盖确认和参数切换。每课的 `tune` 指定参数名、匹配表达式、候选值和单位 |
 | [api.py](api.py) | 在 MicroPython 中用现有接口组合新的动作和反馈条件 |
 | [physics.js](physics.js) | 对比线性和三次插值，观察目标与仿真角度的误差 |

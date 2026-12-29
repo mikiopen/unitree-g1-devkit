@@ -110,9 +110,11 @@ export function lessonPicker(lessons, onChoose) {
 }
 
 // Native confirm() is blocked on the sandboxed web version.
-export function confirmEdit(message, action, onAccept) {
+export function confirmEdit(message, action, onAccept, detail = '') {
   const dialog = el('confirmEdit');
   el('question').textContent = message;
+  el('confirmDetail').hidden = !detail;
+  el('confirmDetail').textContent = detail;
   el('approve').textContent = action;
   dialog.returnValue = '';
   el('decline').onclick = () => dialog.close('cancel');

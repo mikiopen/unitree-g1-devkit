@@ -1,4 +1,8 @@
+import { diagnose } from './diagnostics.js';
+import { createCompletion } from './completion.js';
+
 const code = document.querySelector('#code');
+export const completion = createCompletion(code);
 const highlight = document.querySelector('#highlight');
 const lines = document.querySelector('#lines');
 const lineMark = document.querySelector('#errorLine');
@@ -84,36 +88,25 @@ export function practiceTarget(target, focus = false) {
   scroll();
 }
 
-export function describeError(message) {
+export function describeError(message, limits) {
   clearError();
   const raw = message.trim();
-  if (!raw.startsWith('Traceback (most recent call last):')) return raw;
-  const rows = raw.split('\n');
-  const frames = rows.slice(1);
-  let number;
-  while (frames.length && /^  File "/.test(frames[0])) {
-    const match = frames.shift().match(/^  File "<stdin>", line (\d+)/);
-    if (match) number = Number(match[1]);
-  }
+  const { traceback, row, text } = diagnose(raw, code.value, limits);
+  if (!traceback) return text;
   trace.textContent = raw;
   details.hidden = false;
-  // An unfinished expression may point to the first line after end-of-file.
-  if (number > 0) {
-    const count = code.value.trimEnd().split('\n').length;
-    errorIndex = Math.min(number, count) - 1;
+  if (row > 0) {
+    errorIndex = row - 1;
     lineMark.hidden = locate.hidden = false;
     locate.textContent = '第 ' + (errorIndex + 1) + ' 行';
     code.setAttribute('aria-invalid', 'true');
     revealLine(false);
   }
-  const summary = frames.join('\n') || raw;
-  if (summary.startsWith('SyntaxError:')) return 'SyntaxError · 检查括号、引号、冒号和缩进。';
-  if (summary.startsWith('IndentationError:')) return 'IndentationError · 检查这一行的缩进。';
-  if (summary.startsWith('NameError:')) return summary + '\n检查变量名和函数名的拼写。';
-  return summary.replace(/^ValueError:\s*/, '');
+  return text;
 }
 
 export function refresh() {
+  completion.hide();
   lines.textContent = code.value
     .split('\n')
     .map((_, i) => i + 1)
@@ -145,6 +138,7 @@ function scroll() {
 code.onscroll = scroll;
 code.onkeydown = (e) => {
   if (e.isComposing || code.readOnly) return;
+  if (completion.key(e)) return;
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     document.querySelector('#run').click();
@@ -165,9 +159,9 @@ code.onkeydown = (e) => {
   }
 };
 
-export function download(name, content) {
+export function download(name, content, type = 'text/plain') {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+  a.href = URL.createObjectURL(new Blob([content], { type: type + ';charset=utf-8' }));
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

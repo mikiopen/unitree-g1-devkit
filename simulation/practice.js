@@ -121,6 +121,8 @@ export function createPractice(lessons, study, navigate, finishPlayback) {
     },
     choose(i, restore, challenge) {
       index = i;
+      enabled = study.guided;
+      toggle.setAttribute('aria-pressed', String(enabled));
       if (challenge) {
         practiceTarget(null);
         panel.hidden = true;

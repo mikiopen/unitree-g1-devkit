@@ -258,6 +258,223 @@ test('Challenge drafts, scene, completion and guide edits stay independent acros
   assert.equal(await page.inputValue('#code'), 'print("guide")');
 });
 
+test('Chinese diagnostics explain the failing line and keep the original traceback', async (t) => {
+  const page = await pageFor(t, true);
+  for (const [code, expected, row = 1] of [
+    ['mvoe(1)', /mvoe.*move/],
+    ['move(1, right_sholder_roll=-50)', /找不到关节.*right_shoulder_roll/],
+    ['angle(right_shoulder_roll)', /引号.*angle\("right_shoulder_roll"\)/],
+    ['move(1， waist_yaw=15)', /英文符号/],
+    ['print("中文，保留")\nif True\n    hold(0.2)', /冒号/, 2],
+    ['if True:\nhold(0.2)', /缩进/, 2],
+    ['move(1,\n     right_elbow=30', /右括号/],
+    ['print("hello)', /引号/],
+    ['move(1, -20)', /参数.*move\(1,/],
+    ['print(distance() < 1)', /测距.*None/],
+    ['print(2 / 0)', /除数/],
+  ]) {
+    await execute(page, code);
+    await status(page, '运行出错');
+    assert.match(await page.innerText('#log'), expected, code);
+    assert.equal(await page.innerText('#locateError'), '第 ' + row + ' 行', code);
+  }
+  await page.click('#errorDetails');
+  assert.match(await page.innerText('#traceback'), /ZeroDivisionError/);
+  await page.click('#close');
+  await selectLesson(page, 8);
+  await status(page, '示例预览');
+  await page.selectOption('#visionScene', 'lamp-off');
+  await status(page, '示例预览');
+  await execute(page, 'lamp = camera().detect()\nprint(lamp["color"])');
+  await status(page, '运行出错');
+  assert.match(await page.innerText('#log'), /识别到灯.*None/);
+  await page.fill('#code', 'print(1)');
+  assert.ok(await page.isHidden('#errorLine'));
+});
+
+test('Editor completion inserts working calls, joint names, limits and method arguments', async (t) => {
+  const page = await pageFor(t, true);
+  const input = page.locator('#code');
+  const type = async (text) => {
+    await input.fill('');
+    await input.pressSequentially(text);
+  };
+  const selected = () => input.evaluate((e) => e.value.slice(e.selectionStart, e.selectionEnd));
+  await type('mo');
+  assert.equal(await page.innerText('#suggestion-0 span'), 'move');
+  await input.press('Tab');
+  assert.equal(await input.inputValue(), 'move(1, right_shoulder_roll=-60)');
+  assert.equal(await selected(), '1');
+  await input.press('Control+Enter');
+  await end(page);
+  assert.equal(await page.innerText('#target'), '-60.0°');
+  await type('move(1, ');
+  assert.equal(await page.locator('#suggestions [role=option]').count(), 29);
+  assert.match(await page.innerText('#suggestion-0'), /右肩侧抬.*-129°/s);
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), 'move(1, left_shoulder_roll=60)');
+  assert.equal(await selected(), '60');
+  await type('move(1, right_elbow=');
+  assert.match(await page.innerText('#signature'), /-60°.*120°/);
+  await input.press('Escape');
+  assert.ok(await page.isHidden('#completion'));
+  await type('angle("right_el');
+  await input.press('Tab');
+  assert.equal(await input.inputValue(), 'angle("right_elbow")');
+  await input.fill('move(1, ri=-45)');
+  await input.press('End');
+  for (let i = 0; i < 5; i++) await input.press('ArrowLeft');
+  await input.press('Control+Space');
+  await input.press('Tab');
+  assert.equal(await input.inputValue(), 'move(1, right_shoulder_roll=-45)');
+  await type('camera().de');
+  await input.press('Tab');
+  assert.equal(await input.inputValue(), 'camera().detect()');
+  await input.fill('t = Task()\nt.ch');
+  await input.press('Control+Space');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), 't = Task()\nt.check(retries=1)');
+  for (const text of ['# mo', 'print("mo', '"""long\nmo']) {
+    await input.fill(text);
+    await input.press('Control+Space');
+    assert.ok(await page.isHidden('#completion'));
+  }
+  await type('mo');
+  await input.press('Escape');
+  await input.press('Tab');
+  assert.equal(await input.inputValue(), 'mo    ');
+});
+
+test('Touch completion fits the viewport and persists only the selected draft', async (t) => {
+  const page = await pageFor(t, true, { viewport: { width: 360, height: 760 }, hasTouch: true });
+  await page.click('#challengeToggle');
+  const code = page.locator('#code');
+  await code.fill('');
+  await code.pressSequentially('move(1, right_sh');
+  const box = await page.locator('#completion').boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 360 && box.y >= 0 && box.y + box.height <= 760);
+  await page.tap('#suggestion-0');
+  assert.equal(await code.inputValue(), 'move(1, right_shoulder_roll=-60)');
+  assert.ok(await page.isHidden('#completion'));
+  await page.reload();
+  await status(page, '待运行');
+  assert.equal(await code.inputValue(), 'move(1, right_shoulder_roll=-60)');
+  await page.click('#backPractice');
+  assert.equal(await code.inputValue(), lessons[0].code);
+});
+
+async function exportProgress(page) {
+  const downloaded = page.waitForEvent('download');
+  await page.click('#exportStudy');
+  const file = await downloaded;
+  assert.match(file.suggestedFilename(), /^G1-Lab-progress-.*\.json$/);
+  return JSON.parse(await readFile(await file.path(), 'utf8'));
+}
+async function importProgress(page, data) {
+  const buffer = Buffer.isBuffer(data) ? data : Buffer.from(JSON.stringify(data));
+  await page.setInputFiles('#studyFile', { name: 'g1.json', mimeType: 'application/json', buffer });
+}
+
+test('Progress files restore by lesson id with independent drafts, passed tasks and no script execution', async (t) => {
+  const page = await pageFor(t, true);
+  await page.evaluate(() => localStorage.setItem('unrelated', 'private-test-value'));
+  await end(page);
+  await page.click('#choices button[value="-90"]');
+  await page.click('#run');
+  await end(page);
+  await page.click('#practiceToggle');
+  await selectLesson(page, 8);
+  await status(page, '示例预览');
+  await page.selectOption('#visionScene', 'lamp-green');
+  await status(page, '示例预览');
+  const draft = '# 我的跟练\nprint("保留")\n';
+  await page.fill('#code', draft);
+  await page.click('#challengeToggle');
+  await page.selectOption('#visionScene', 'lamp-dim');
+  await page.fill('#code', 'print(camera().detect(50, 35))');
+  await grade(page, 'passed');
+  const unfinished = 'raise ValueError("没有点击运行")\n';
+  await page.fill('#code', unfinished);
+  await page.click('#help');
+  const saved = await exportProgress(page);
+  assert.equal(saved.lessons.length, 10);
+  assert.deepEqual(saved.current, { id: 'detect', challenge: true });
+  assert.equal(saved.guided, false);
+  assert.equal(saved.lessons[0].progress.passed, true);
+  assert.equal(saved.lessons[7].challenge.passed, true);
+  assert.doesNotMatch(JSON.stringify(saved), /private-test-value/);
+  await page.click('#clearStudy');
+  await Promise.all([page.waitForEvent('load'), page.click('#approve')]);
+  await status(page, '示例预览');
+  await page.click('#help');
+  await importProgress(page, { ...saved, lessons: [...saved.lessons].reverse() });
+  await page.waitForSelector('#confirmEdit[open]');
+  assert.match(await page.innerText('#confirmDetail'), /视觉识别.*跟练 1 课、挑战 1 题/);
+  await page.click('#approve');
+  await status(page, '待运行');
+  assert.equal(await page.inputValue('#code'), unfinished);
+  assert.equal(await page.innerText('#log'), '');
+  assert.equal(await page.inputValue('#visionScene'), 'lamp-dim');
+  assert.ok(await page.isVisible('#challengePanel'));
+  assert.equal(await page.locator('#tabs .passed').count(), 1);
+  await page.reload();
+  await status(page, '待运行');
+  await page.click('#help');
+  assert.deepEqual(await exportProgress(page), saved);
+  await page.click('#close');
+  await page.click('#backPractice');
+  assert.equal(await page.inputValue('#code'), draft);
+  assert.equal(await page.inputValue('#visionScene'), 'lamp-green');
+  assert.equal(await page.locator('#tabs .passed').count(), 1);
+  assert.equal(await page.getAttribute('#practiceToggle', 'aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => localStorage.getItem('unrelated')), 'private-test-value');
+});
+
+test('Invalid backups, cancellation and quota failure preserve existing local records', async (t) => {
+  const page = await pageFor(t, true, { viewport: { width: 360, height: 780 } });
+  await page.fill('#code', 'print("保留我的代码")');
+  await page.click('#help');
+  const original = await exportProgress(page);
+  const existing = () => page.evaluate(() => Object.entries(localStorage).sort());
+  const before = await existing();
+  const duplicate = structuredClone(original);
+  duplicate.lessons[0].id = duplicate.lessons[1].id;
+  const invalidScene = structuredClone(original);
+  invalidScene.lessons[2].challenge.scene = 'unknown';
+  const wrongFlag = structuredClone(original);
+  wrongFlag.lessons[3].progress.passed = 'yes';
+  for (const invalid of [
+    Buffer.from('{'), { ...original, version: 999 }, duplicate, invalidScene, wrongFlag, Buffer.alloc(4194305),
+  ]) {
+    await page.evaluate(() => { document.querySelector('#transferStatus').textContent = ''; });
+    await importProgress(page, invalid);
+    await page.waitForFunction(() => !!document.querySelector('#transferStatus').textContent);
+    assert.equal(await page.getAttribute('#transferStatus', 'data-error'), 'true');
+    assert.ok(await page.isHidden('#confirmEdit'));
+    assert.deepEqual(await existing(), before);
+  }
+  const changed = structuredClone(original);
+  changed.lessons[0].code = 'print(12)';
+  await importProgress(page, changed);
+  await page.click('#decline');
+  assert.deepEqual(await existing(), before);
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    let writes = 0;
+    Storage.prototype.setItem = function (...args) {
+      if (++writes === 3) throw new DOMException('full', 'QuotaExceededError');
+      return set.apply(this, args);
+    };
+  });
+  await importProgress(page, changed);
+  await page.click('#approve');
+  assert.match(await page.innerText('#transferStatus'), /导入失败/);
+  assert.deepEqual(await existing(), before);
+  assert.deepEqual(await exportProgress(page), original);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
 test('Ten guided edits, from the first reading to an early patrol return', async (t) => {
   const page = await pageFor(t, true);
   const panel = page.locator('#practice');

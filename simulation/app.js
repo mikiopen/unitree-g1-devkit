@@ -4,7 +4,7 @@ import { loadLab } from './runner.js';
 import { createView } from './view.js';
 import { sampleHz } from './physics.js';
 import { plot, chartPosition } from './chart.js';
-import { clearError, describeError, refresh, download } from './editor.js';
+import { clearError, completion, describeError, refresh, download } from './editor.js';
 import { scenarios } from './scenes.js';
 import { drawRange } from './range-view.js';
 import { createVisionView } from './vision-view.js';
@@ -13,6 +13,7 @@ import { openStudy } from './study.js';
 import { createSteps } from './steps.js';
 import { challenges } from './challenges.js';
 import { createComparison } from './compare.js';
+import { setupBackup } from './backup.js';
 
 const el = (id) => document.getElementById(id);
 let noticeTimer;
@@ -20,6 +21,7 @@ function saveNotice(state) {
   const notice = el('storageNotice');
   const labels = {
     restored: '已恢复进度',
+    imported: '已导入进度',
     saved: '已自动保存',
     unavailable: '本机未保存',
     damaged: '部分记录损坏',
@@ -28,7 +30,7 @@ function saveNotice(state) {
   notice.dataset.state = state;
   if (notice.textContent !== labels[state]) notice.textContent = labels[state];
   notice.hidden = false;
-  if (state === 'saved' || state === 'restored')
+  if (state === 'saved' || state === 'restored' || state === 'imported')
     noticeTimer = setTimeout(() => { notice.hidden = true; }, 2200);
 }
 const study = openStudy(lessons, saveNotice);
@@ -120,6 +122,7 @@ function label(name) {
 
 function populate(list) {
   limits = list;
+  completion.setJoints(list, label);
   for (const [i, { name, min, max }] of list.entries()) {
     selector.add(new Option(label(name), String(i)));
     const tr = document.createElement('tr');
@@ -241,6 +244,7 @@ function controls() {
   el('exitSteps').disabled = busy;
   el('challengeToggle').disabled = !ready || busy;
   el('judge').disabled = !ready || busy;
+  el('exportStudy').disabled = el('importStudy').disabled = !ready || busy;
   el('backPractice').disabled = !ready;
   el('run').disabled = !ready || busy;
   el('run').setAttribute('aria-busy', String(busy));
@@ -296,6 +300,7 @@ function selectScene(value) {
 
 async function run(preview = false, single = false, judge = false) {
   if (!lab) return;
+  completion.hide();
   cancel();
   if (lessons[active].vision) viewMode(false);
   if (recording) render(0);
@@ -378,14 +383,14 @@ async function run(preview = false, single = false, judge = false) {
     if (recording) recording.failed = true;
     if (!ready) el('loading').textContent = '加载失败，请用新版 Chrome 或 Edge 打开。';
     expandCode(false);
-    report('运行出错', describeError(error.message), true);
+    report('运行出错', describeError(error.message, limits), true);
     guide('error');
     if (judge) verdict('检查标红的代码，再点验收', 'failed');
     el('log').scrollIntoView({ block: 'nearest' });
   }
 }
 
-function choose(index, restore = false, challengeMode = inChallenge) {
+function choose(index, restore = false, challengeMode = inChallenge, preview = true) {
   if (ready) clearRecording();
   if (index !== active || challengeMode !== inChallenge) {
     comparison.clear();
@@ -437,7 +442,7 @@ function choose(index, restore = false, challengeMode = inChallenge) {
     else study.save(index);
   } else if (ready) study.select(index, inChallenge);
   if (limits) selector.value = limits.findIndex((l) => l.name === lesson.joint);
-  if (!inChallenge && code.value === lesson.code) run(true);
+  if (preview && !inChallenge && code.value === lesson.code) run(true);
   else render(0);
 }
 const updatePicker = lessonPicker(lessons, choose);
@@ -447,7 +452,7 @@ const practice = createPractice(lessons, study, choose, () => {
   cursor = recording.frames.length - 1;
   setPlaying(false);
 });
-code.oninput = () => {
+code.oninput = (event) => {
   if (inChallenge) {
     attempts[active].code = code.value;
     verdict('改好代码后，点「验收」');
@@ -460,6 +465,7 @@ code.oninput = () => {
   guide('edit');
   if (inChallenge) study.saveChallenge(active);
   else study.save(active);
+  completion.input(event);
 };
 el('challengeToggle').onclick = () => choose(active, false, true);
 el('backPractice').onclick = () => choose(active, false, false);
@@ -639,10 +645,11 @@ function info(section) {
   el('infoTitle').textContent = titles[section];
   for (const key of Object.keys(titles)) el(key).hidden = key !== section;
   if (section === 'helpBody') {
+    el('transferStatus').hidden = true;
     const count = study.progress.filter((p) => p.passed).length;
     const storage = el('storageNotice').dataset.state;
     el('studySummary').textContent = storage === 'unavailable'
-      ? '无法保存到本机，请下载脚本备份。'
+      ? '无法保存到本机，请导出进度备份。'
       : storage === 'damaged'
         ? '部分记录无法读取，其他课程仍可使用。'
         : '跟练 ' + count + ' / ' + lessons.length + ' · 挑战 ' + attempts.filter((a) => a.passed).length + ' / ' + lessons.length;
@@ -652,6 +659,13 @@ function info(section) {
 }
 el('help').onclick = () => info('helpBody');
 el('storageNotice').onclick = () => info('helpBody');
+setupBackup(lessons, study, () => ({ id: lessons[active].id, challenge: inChallenge }), (index, challenge) => {
+  comparison.clear();
+  expandCode(false);
+  focusStage(false);
+  choose(index, false, challenge, false);
+  saveNotice('imported');
+});
 el('clearStudy').onclick = () => {
   confirmEdit('清除本浏览器中十节课的草稿、跟练和挑战进度？', '清除并重新开始', () => {
     if (study.clear()) location.reload();
